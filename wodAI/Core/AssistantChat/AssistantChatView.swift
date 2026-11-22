@@ -10,6 +10,8 @@ import SwiftUI
 
 struct AssistantChatView: View {
     @ObservedObject var viewModel: AssistantChatViewModel
+    /// Buttons to the left of the message field, set by the Workout page.
+    var leadingAccessories: [ChatBarAccessory] = []
     let onClose: () -> Void
 
     @State private var dragOffset: CGFloat = 0
@@ -78,7 +80,7 @@ struct AssistantChatView: View {
                             message: message,
                             tappable: tappable(for: message),
                             onTap: viewModel.tap,
-                            onPickDays: viewModel.pickDays,
+                            onAnswer: viewModel.answer,
                             onRetry: retry(for: message)
                         )
                         .id(message.id)
@@ -139,6 +141,17 @@ struct AssistantChatView: View {
 
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            ForEach(leadingAccessories) { accessory in
+                Button(action: accessory.action) {
+                    Image(systemName: accessory.systemImage)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundColor(Color.brandPrimary)
+                        .frame(width: 40, height: 40)
+                        .background(Circle().fill(Color("Surface")))
+                        .overlay(Circle().stroke(Color("Border"), lineWidth: 1))
+                }
+                .accessibilityLabel(accessory.accessibilityLabel)
+            }
             TextField("Message your coach…", text: $viewModel.draft, axis: .vertical)
                 .lineLimit(1...5)
                 .padding(.horizontal, 12)
@@ -164,7 +177,7 @@ private struct ChatMessageRow: View {
     /// The suggestions that can still be tapped; empty for older turns.
     let tappable: [ChatSuggestion]
     let onTap: (ChatSuggestion) -> Void
-    let onPickDays: ([String]) -> Void
+    let onAnswer: (_ option: String, _ text: String) -> Void
     /// Offered under the latest message when it's an error.
     var onRetry: (() -> Void)? = nil
 
@@ -186,12 +199,8 @@ private struct ChatMessageRow: View {
                         }
                     }
             }
-            let options = message.suggestions.filter { $0.pickableDates == nil }
-            if !options.isEmpty {
-                SuggestionList(suggestions: options, tappable: tappable, onTap: onTap)
-            }
-            ForEach(message.suggestions.filter { $0.pickableDates != nil }) { picker in
-                DayPicker(dates: picker.pickableDates ?? [], enabled: tappable.contains(picker), onDone: onPickDays)
+            ForEach(message.answers) { answer in
+                ChatAnswerView(answer: answer, tappable: tappable, onTap: onTap, onAnswer: onAnswer)
             }
             if message.isError, let onRetry {
                 Button(action: onRetry) {
@@ -204,133 +213,6 @@ private struct ChatMessageRow: View {
         }
         .frame(maxWidth: .infinity, alignment: message.author == .athlete ? .trailing : .leading)
         .padding(message.author == .athlete ? .leading : .trailing, 40)
-    }
-}
-
-/// The options, lettered A, B, C… and hanging off a rail like a list.
-/// Options of an answered turn stay visible, in quiet colors (fading them out
-/// left them unreadable in dark mode).
-private struct SuggestionList: View {
-    let suggestions: [ChatSuggestion]
-    let tappable: [ChatSuggestion]
-    let onTap: (ChatSuggestion) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
-                let enabled = tappable.contains(suggestion)
-                HStack(spacing: 0) {
-                    RailConnector(isLast: index == suggestions.count - 1)
-                        .stroke(Color("Border"), lineWidth: 2)
-                        .frame(width: 18)
-                        .accessibilityHidden(true)
-                    Button { onTap(suggestion) } label: {
-                        row(letter: ChatSuggestion.optionLetter(at: index), label: suggestion.label, enabled: enabled)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!enabled)
-                    .accessibilityLabel(suggestion.label)
-                    .padding(.vertical, 5)
-                }
-            }
-        }
-    }
-
-    private func row(letter: String, label: String, enabled: Bool) -> some View {
-        HStack(spacing: 10) {
-            Text(letter)
-                .font(.subheadline.weight(.bold))
-                .foregroundColor(enabled ? .white : Color("SecondaryText"))
-                .frame(width: 26, height: 26)
-                .background(RoundedRectangle(cornerRadius: 7).fill(enabled ? Color.brandPrimary : Color("Background")))
-                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color("Border"), lineWidth: enabled ? 0 : 1))
-                .accessibilityHidden(true)
-            Text(label)
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(enabled ? Color.brandPrimary : Color("SecondaryText"))
-                .multilineTextAlignment(.leading)
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color("Surface")))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(enabled ? Color.brandPrimary.opacity(0.6) : Color("Border"), lineWidth: 1))
-        .contentShape(Rectangle())
-    }
-}
-
-/// One option's piece of the rail: the line down the left, and a tick across
-/// to the option. The last option's line stops at its tick.
-private struct RailConnector: Shape {
-    let isLast: Bool
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let x = rect.minX + 4
-        path.move(to: CGPoint(x: x, y: rect.minY))
-        path.addLine(to: CGPoint(x: x, y: isLast ? rect.midY : rect.maxY))
-        path.move(to: CGPoint(x: x, y: rect.midY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
-        return path
-    }
-}
-
-/// The days the coach can program, to pick any of (Program My Week). Done
-/// sends them as the athlete's reply.
-private struct DayPicker: View {
-    let dates: [String]
-    let enabled: Bool
-    let onDone: ([String]) -> Void
-
-    @State private var picked: Set<String> = []
-
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 5)
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(columns: columns, spacing: 8) {
-                ForEach(dates, id: \.self) { date in
-                    let isPicked = picked.contains(date)
-                    Button {
-                        if isPicked { picked.remove(date) } else { picked.insert(date) }
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text(ChatTranscript.weekdayLabel(date))
-                                .font(.caption.weight(.semibold))
-                            Text(ChatTranscript.dayOfMonth(date))
-                                .font(.body.weight(.semibold).monospacedDigit())
-                        }
-                        .foregroundColor(isPicked ? .white : Color("PrimaryText"))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12)
-                                .fill(isPicked ? Color.brandPrimary : Color("Surface"))
-                        )
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color("Border"), lineWidth: isPicked ? 0 : 1))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(ChatTranscript.dayLabel(date))
-                    .accessibilityAddTraits(isPicked ? .isSelected : [])
-                }
-            }
-            Button {
-                onDone(dates.filter(picked.contains))
-            } label: {
-                Text(picked.isEmpty ? "Pick days to plan" : "Plan \(picked.count) day\(picked.count == 1 ? "" : "s")")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(picked.isEmpty ? Color("SecondaryText") : .white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(Capsule().fill(picked.isEmpty ? Color("Surface") : Color.brandPrimary))
-                    .overlay(Capsule().stroke(Color("Border"), lineWidth: picked.isEmpty ? 1 : 0))
-            }
-            .buttonStyle(.plain)
-            .disabled(picked.isEmpty)
-        }
-        .disabled(!enabled)
-        .opacity(enabled ? 1 : 0.6)
     }
 }
 

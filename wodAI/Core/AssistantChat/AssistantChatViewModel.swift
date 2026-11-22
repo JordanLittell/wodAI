@@ -117,17 +117,24 @@ final class AssistantChatViewModel: ObservableObject {
         case .reply:
             startTurn()
         case .pickDays, .unsupported:
-            break // the day picker answers through `pickDays`
+            break // widgets answer through `answer`
         }
+    }
+
+    /// A widget's answer (a day picker's days, …), sent as the athlete's
+    /// message. `option` names the widget for analytics.
+    func answer(_ option: String, _ text: String) {
+        guard transcript.send(text) else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        track(.assistantOptionTapped(option: option, flow: transcript.flow))
+        startTurn()
     }
 
     /// The days picked in a Program My Week day picker, sent as the athlete's
     /// reply.
     func pickDays(_ dates: [String]) {
-        guard !dates.isEmpty, transcript.send(ChatTranscript.pickedDaysMessage(dates)) else { return }
-        UISelectionFeedbackGenerator().selectionChanged()
-        track(.assistantOptionTapped(option: "pick_days", flow: transcript.flow))
-        startTurn()
+        guard !dates.isEmpty else { return }
+        answer("pick_days", ChatTranscript.pickedDaysMessage(dates))
     }
 
     func send() {

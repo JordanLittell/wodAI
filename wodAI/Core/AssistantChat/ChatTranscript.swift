@@ -56,6 +56,14 @@ struct ChatSuggestion: Identifiable, Equatable {
         return true
     }
 
+    /// Shown as a lettered option (as opposed to a widget).
+    var isOption: Bool {
+        switch action {
+        case .reply, .openWhiteboardScanner, .openCreateSheet: return true
+        case .pickDays, .unsupported: return false
+        }
+    }
+
     /// The days a day picker offers; nil for any other suggestion.
     var pickableDates: [String]? {
         if case let .pickDays(dates) = action { return dates }
@@ -66,6 +74,25 @@ struct ChatSuggestion: Identifiable, Equatable {
     /// second, and so on.
     static func optionLetter(at index: Int) -> String {
         String(UnicodeScalar(UInt8(ascii: "A") + UInt8(index)))
+    }
+}
+
+/// How the athlete can answer a trainer message, one control each: lettered
+/// options to tap, or a widget the server asked for (a day picker, …). Every
+/// control answers the same way, with a plain athlete message. A new widget
+/// is a case here, its decoding in `ChatSuggestion.Action`, and one view in
+/// `ChatAnswerView`.
+enum ChatAnswer: Equatable, Identifiable {
+    /// Lettered options; a tap runs the suggestion's action.
+    case options([ChatSuggestion])
+    /// Program My Week: pick any of these days.
+    case pickDays(ChatSuggestion, dates: [String])
+
+    var id: String {
+        switch self {
+        case let .options(suggestions): return "options-" + suggestions.map(\.id).joined(separator: ",")
+        case let .pickDays(suggestion, _): return suggestion.id
+        }
     }
 }
 
@@ -82,6 +109,18 @@ struct ChatMessage: Identifiable, Equatable {
     var answered = false
     /// A trainer message that is an error; the view offers Retry.
     var isError = false
+
+    /// The controls under this message, in order: the plain options first,
+    /// then each widget.
+    var answers: [ChatAnswer] {
+        var answers: [ChatAnswer] = []
+        let options = suggestions.filter { $0.isOption }
+        if !options.isEmpty { answers.append(.options(options)) }
+        for suggestion in suggestions {
+            if case let .pickDays(dates) = suggestion.action { answers.append(.pickDays(suggestion, dates: dates)) }
+        }
+        return answers
+    }
 
     init(id: UUID = UUID(), author: Author, text: String, suggestions: [ChatSuggestion] = []) {
         self.id = id
