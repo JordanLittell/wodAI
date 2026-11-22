@@ -1106,6 +1106,7 @@ enum AssistantSuggestionAction {
   OPEN_WHITEBOARD_SCANNER
   OPEN_CREATE_SHEET
   PICK_DAYS
+  PICK_DURATION
 }
 
 type AssistantSuggestion {
@@ -1145,6 +1146,7 @@ type AssistantTextDelta {
 
 type AssistantSuggestions {
   suggestions: [AssistantSuggestion!]!
+  allowCustomAnswer: Boolean!
 }
 
 enum AssistantActionKind {

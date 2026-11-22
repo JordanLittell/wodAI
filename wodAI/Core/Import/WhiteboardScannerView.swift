@@ -66,7 +66,7 @@ struct WhiteboardScannerView: View {
         VStack {
             Spacer()
             Label(
-                looksReady ? "Got it, hold steady" : "Point at the whiteboard",
+                looksReady ? "Got it, hold steady" : "Point at the whiteboard to import its workout",
                 systemImage: looksReady ? "checkmark.circle.fill" : "camera.viewfinder"
             )
             .font(.headline)

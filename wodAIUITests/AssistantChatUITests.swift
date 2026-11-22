@@ -33,7 +33,10 @@ final class AssistantChatUITests: XCTestCase {
         // The button is labeled "Coach" too, so the chat is found by its ✕.
         let close = app.buttons["Close assistant"]
         XCTAssertTrue(close.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Import Workout From Whiteboard"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Write Workout for Today"].waitForExistence(timeout: 5))
+        // The whiteboard is a camera button beside the message field, not an option.
+        XCTAssertTrue(app.buttons["Scan a whiteboard to import a workout"].exists)
+        XCTAssertFalse(app.buttons["Import Workout From Whiteboard"].exists)
         XCTAssertFalse(button.exists)
         // Full screen: the page's navigation bar (menu, week title) is hidden.
         XCTAssertTrue(waitForDisappearance(of: navigationBar))

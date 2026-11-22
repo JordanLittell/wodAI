@@ -19,11 +19,20 @@ struct ChatAnswerView: View {
 
     var body: some View {
         switch answer {
-        case let .options(suggestions):
-            SuggestionList(suggestions: suggestions, tappable: tappable, onTap: onTap)
+        case let .options(suggestions, allowCustomAnswer):
+            SuggestionList(
+                suggestions: suggestions,
+                tappable: tappable,
+                onTap: onTap,
+                onCustomAnswer: allowCustomAnswer ? { text in onAnswer("something_else", text) } : nil
+            )
         case let .pickDays(suggestion, dates):
             DayPicker(dates: dates, enabled: tappable.contains(suggestion)) { picked in
                 onAnswer("pick_days", ChatTranscript.pickedDaysMessage(picked))
+            }
+        case let .pickDuration(suggestion, range):
+            DurationPicker(range: range, enabled: tappable.contains(suggestion)) { minutes in
+                onAnswer("pick_duration", ChatTranscript.pickedDurationMessage(minutes: minutes))
             }
         }
     }

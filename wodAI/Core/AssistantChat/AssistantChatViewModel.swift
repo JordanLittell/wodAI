@@ -116,7 +116,7 @@ final class AssistantChatViewModel: ObservableObject {
             onClientAction(tapped)
         case .reply:
             startTurn()
-        case .pickDays, .unsupported:
+        case .pickDays, .pickDuration, .unsupported:
             break // widgets answer through `answer`
         }
     }
@@ -159,6 +159,12 @@ final class AssistantChatViewModel: ObservableObject {
     }
 
     // MARK: Analytics
+
+    /// A button beside the message field was tapped (the whiteboard camera).
+    func recordAccessoryTapped(_ id: String) {
+        UISelectionFeedbackGenerator().selectionChanged()
+        track(.assistantOptionTapped(option: id, flow: transcript.flow))
+    }
 
     func recordOpen() {
         track(.assistantOpened)
@@ -216,8 +222,8 @@ final class AssistantChatViewModel: ObservableObject {
                     switch event {
                     case let .text(delta):
                         self.transcript.appendTrainerText(delta)
-                    case let .suggestions(suggestions):
-                        self.transcript.setTrainerSuggestions(suggestions)
+                    case let .suggestions(suggestions, allowCustomAnswer):
+                        self.transcript.setTrainerSuggestions(suggestions, allowCustomAnswer: allowCustomAnswer)
                     case let .action(next) where next.isSupported:
                         action = next
                         if !self.replyHasText { self.transcript.appendTrainerText(Self.note(for: next.kind)) }

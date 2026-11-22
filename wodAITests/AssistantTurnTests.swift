@@ -40,8 +40,9 @@ struct AssistantTurnMappingTests {
                 ["__typename": "AssistantSuggestion", "id": "reply-1", "label": "20 min", "action": "REPLY", "payload": NSNull()],
                 ["__typename": "AssistantSuggestion", "id": "x", "label": "Pick days", "action": "PICK_DAYS", "payload": "{}"],
             ] as [[String: AnyHashable]],
+            "allowCustomAnswer": true,
         ])
-        guard case let .suggestions(suggestions) = mapped else {
+        guard case let .suggestions(suggestions, allowCustomAnswer) = mapped else {
             Issue.record("expected suggestions")
             return
         }
@@ -49,6 +50,7 @@ struct AssistantTurnMappingTests {
         #expect(suggestions[0].action == .reply)
         #expect(suggestions[1].action == .unsupported("PICK_DAYS"))
         #expect(suggestions[1].payload == "{}")
+        #expect(allowCustomAnswer)
     }
 
     @Test func actionsCarryWhatThePageNeeds() throws {

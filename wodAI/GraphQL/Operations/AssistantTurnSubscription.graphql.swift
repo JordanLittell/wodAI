@@ -7,9 +7,9 @@ import WodAiAPI
 public class AssistantTurnSubscription: GraphQLSubscription {
   public static let operationName: String = "AssistantTurn"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "69f5cf3a22d5b062205f67d2cba6ae0ec8f44c2880f1e003422cfd562dbbc1a9",
+    operationIdentifier: "403c4aed0af807afd114f5f9b7b2574bf942708909d267e8a79a2d8cffe2e8db",
     definition: .init(
-      #"subscription AssistantTurn($input: AssistantTurnInput!) { assistantTurn(input: $input) { __typename ... on AssistantTextDelta { text } ... on AssistantSuggestions { suggestions { __typename id label action payload } } ... on AssistantAction { kind request scheduledDate dates replaceWorkoutIds } ... on AssistantTurnComplete { text } ... on GenerationFailed { message } } }"#
+      #"subscription AssistantTurn($input: AssistantTurnInput!) { assistantTurn(input: $input) { __typename ... on AssistantTextDelta { text } ... on AssistantSuggestions { suggestions { __typename id label action payload } allowCustomAnswer } ... on AssistantAction { kind request scheduledDate dates replaceWorkoutIds } ... on AssistantTurnComplete { text } ... on GenerationFailed { message } } }"#
     ))
 
   public var input: WodAiAPI.AssistantTurnInput
@@ -81,9 +81,11 @@ public class AssistantTurnSubscription: GraphQLSubscription {
         public static var __parentType: any ApolloAPI.ParentType { WodAiAPI.Objects.AssistantSuggestions }
         public static var __selections: [ApolloAPI.Selection] { [
           .field("suggestions", [Suggestion].self),
+          .field("allowCustomAnswer", Bool.self),
         ] }
 
         public var suggestions: [Suggestion] { __data["suggestions"] }
+        public var allowCustomAnswer: Bool { __data["allowCustomAnswer"] }
 
         /// AssistantTurn.AsAssistantSuggestions.Suggestion
         ///

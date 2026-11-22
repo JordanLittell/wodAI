@@ -15,19 +15,26 @@ struct AssistantChatView: View {
     let onClose: () -> Void
 
     @State private var dragOffset: CGFloat = 0
+    /// Accessories whose hint is showing, read once when the chat opens.
+    @State private var hinted: Set<String> = []
+    private let hints = ChatBarHints()
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
             messages
-            if viewModel.canType { inputBar }
+            if viewModel.canType {
+                accessoryHint
+                inputBar
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color("Background").ignoresSafeArea())
         .offset(y: dragOffset)
         .transition(.move(edge: .bottom))
         .task { await viewModel.load() }
+        .onAppear { hinted = Set(leadingAccessories.filter(hints.shows).map(\.id)) }
         // Closing stops the trainer's reply; reopening can retry it.
         .onDisappear { viewModel.cancelTurn() }
     }
@@ -139,10 +146,61 @@ struct AssistantChatView: View {
         message.id == viewModel.transcript.messages.last?.id ? viewModel.transcript.tappableSuggestions : []
     }
 
+    /// The first accessory's hint, as a callout over the bar pointing down at
+    /// its button, until it's used or dismissed.
+    @ViewBuilder
+    private var accessoryHint: some View {
+        if let accessory = leadingAccessories.first(where: { hinted.contains($0.id) }), let hint = accessory.hint {
+            HStack(spacing: 10) {
+                Image(systemName: accessory.systemImage)
+                    .font(.body.weight(.semibold))
+                    .foregroundColor(Color.brandPrimary)
+                Text(hint)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(Color("PrimaryText"))
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button { withAnimation { dismissHint(accessory) } } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(Color("SecondaryText"))
+                        .frame(width: 28, height: 28)
+                }
+                .accessibilityLabel("Dismiss tip")
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 4)
+            .padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 14).fill(Color("Surface")))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.brandPrimary.opacity(0.6), lineWidth: 1))
+            .overlay(alignment: .bottomLeading) {
+                // Points at the button below.
+                Image(systemName: "arrowtriangle.down.fill")
+                    .font(.system(size: 12))
+                    .foregroundColor(Color.brandPrimary.opacity(0.6))
+                    .offset(x: 14, y: 9)
+                    .accessibilityHidden(true)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .transition(.opacity.combined(with: .move(edge: .bottom)))
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func dismissHint(_ accessory: ChatBarAccessory) {
+        guard hinted.contains(accessory.id) else { return }
+        hints.markSeen(accessory)
+        hinted.remove(accessory.id)
+    }
+
     private var inputBar: some View {
         HStack(alignment: .bottom, spacing: 8) {
             ForEach(leadingAccessories) { accessory in
-                Button(action: accessory.action) {
+                Button {
+                    dismissHint(accessory)
+                    accessory.action()
+                } label: {
                     Image(systemName: accessory.systemImage)
                         .font(.system(size: 22, weight: .semibold))
                         .foregroundColor(Color.brandPrimary)
@@ -244,13 +302,12 @@ private struct TypingIndicator: View {
 #Preview {
     let viewModel = AssistantChatViewModel(loadGreeting: {
         ChatGreeting(text: "Hey Jordan, how can I help you today?", suggestions: [
-            ChatSuggestion(id: "whiteboard", label: "Import Workout From Whiteboard", action: .openWhiteboardScanner),
             ChatSuggestion(id: "program_week", label: "Program My Week", action: .reply),
             ChatSuggestion(id: "write_today", label: "Write Workout for Today", action: .reply),
         ])
     })
     ZStack {
         Color("Background").ignoresSafeArea()
-        AssistantChatView(viewModel: viewModel) {}
+        AssistantChatView(viewModel: viewModel, leadingAccessories: [.whiteboardCamera {}]) {}
     }
 }

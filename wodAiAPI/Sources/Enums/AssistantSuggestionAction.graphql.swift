@@ -8,4 +8,5 @@ public enum AssistantSuggestionAction: String, EnumType {
   case openWhiteboardScanner = "OPEN_WHITEBOARD_SCANNER"
   case openCreateSheet = "OPEN_CREATE_SHEET"
   case pickDays = "PICK_DAYS"
+  case pickDuration = "PICK_DURATION"
 }

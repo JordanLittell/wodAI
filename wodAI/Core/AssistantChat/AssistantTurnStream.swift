@@ -92,7 +92,8 @@ struct AssistantTurnAction: Equatable {
 /// One step of a trainer turn, in the order the server sends them.
 enum AssistantTurnEvent: Equatable {
     case text(String)
-    case suggestions([ChatSuggestion])
+    /// `allowCustomAnswer`: end the options with "Something else".
+    case suggestions([ChatSuggestion], allowCustomAnswer: Bool = false)
     case action(AssistantTurnAction)
     /// The whole reply as the server saw it; the stream ends here.
     case complete(String)
@@ -130,7 +131,7 @@ struct AssistantTurnStream {
         if let suggestions = event.asAssistantSuggestions {
             return .event(.suggestions(suggestions.suggestions.map {
                 ChatSuggestion(id: $0.id, label: $0.label, action: .init(serverValue: $0.action.rawValue, payload: $0.payload), payload: $0.payload)
-            }))
+            }, allowCustomAnswer: suggestions.allowCustomAnswer))
         }
         if let action = event.asAssistantAction {
             return .event(.action(AssistantTurnAction(

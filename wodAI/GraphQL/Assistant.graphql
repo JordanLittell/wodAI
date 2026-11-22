@@ -27,6 +27,7 @@ subscription AssistantTurn($input: AssistantTurnInput!) {
         action
         payload
       }
+      allowCustomAnswer
     }
     ... on AssistantAction {
       kind

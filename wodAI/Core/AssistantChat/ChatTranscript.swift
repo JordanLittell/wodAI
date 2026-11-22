@@ -21,6 +21,9 @@ struct ChatSuggestion: Identifiable, Equatable {
         /// Program My Week: pick any of these days ("YYYY-MM-DD"); the picked
         /// ones go back as the athlete's message.
         case pickDays([String])
+        /// Write Workout for Today: how much time they have, on a slider; the
+        /// chosen time goes back in words as the athlete's message.
+        case pickDuration(ChatDurationRange)
         /// One this version of the app doesn't know. Never shown, so the
         /// server can add actions without breaking released apps.
         case unsupported(String)
@@ -36,6 +39,15 @@ struct ChatSuggestion: Identifiable, Equatable {
                 let days = payload.flatMap { try? JSONDecoder().decode(Days.self, from: Data($0.utf8)) }
                 if let dates = days?.dates, !dates.isEmpty {
                     self = .pickDays(dates)
+                } else {
+                    self = .unsupported(serverValue)
+                }
+            case "PICK_DURATION":
+                // `{"minMinutes", "maxMinutes", "stepMinutes", "defaultMinutes"}`;
+                // a range that can't be drawn is hidden.
+                let range = payload.flatMap { try? JSONDecoder().decode(ChatDurationRange.self, from: Data($0.utf8)) }
+                if let range, range.isValid {
+                    self = .pickDuration(range)
                 } else {
                     self = .unsupported(serverValue)
                 }
@@ -60,7 +72,7 @@ struct ChatSuggestion: Identifiable, Equatable {
     var isOption: Bool {
         switch action {
         case .reply, .openWhiteboardScanner, .openCreateSheet: return true
-        case .pickDays, .unsupported: return false
+        case .pickDays, .pickDuration, .unsupported: return false
         }
     }
 
@@ -83,16 +95,38 @@ struct ChatSuggestion: Identifiable, Equatable {
 /// is a case here, its decoding in `ChatSuggestion.Action`, and one view in
 /// `ChatAnswerView`.
 enum ChatAnswer: Equatable, Identifiable {
-    /// Lettered options; a tap runs the suggestion's action.
-    case options([ChatSuggestion])
+    /// Lettered options; a tap runs the suggestion's action. With
+    /// `allowCustomAnswer`, a last "Something else" option lets the athlete
+    /// type their own answer.
+    case options([ChatSuggestion], allowCustomAnswer: Bool)
     /// Program My Week: pick any of these days.
     case pickDays(ChatSuggestion, dates: [String])
+    /// Write Workout for Today: how much time they have.
+    case pickDuration(ChatSuggestion, range: ChatDurationRange)
 
     var id: String {
         switch self {
-        case let .options(suggestions): return "options-" + suggestions.map(\.id).joined(separator: ",")
-        case let .pickDays(suggestion, _): return suggestion.id
+        case let .options(suggestions, _): return "options-" + suggestions.map(\.id).joined(separator: ",")
+        case let .pickDays(suggestion, _), let .pickDuration(suggestion, _): return suggestion.id
         }
+    }
+}
+
+/// What a duration slider offers (the server's PICK_DURATION payload).
+struct ChatDurationRange: Equatable, Decodable {
+    let minMinutes: Int
+    let maxMinutes: Int
+    let stepMinutes: Int
+    let defaultMinutes: Int
+
+    var isValid: Bool {
+        minMinutes > 0 && stepMinutes > 0 && maxMinutes > minMinutes && (minMinutes...maxMinutes).contains(defaultMinutes)
+    }
+
+    /// A value on the slider's steps, within the range.
+    func snapped(_ minutes: Double) -> Int {
+        let stepped = Int((minutes / Double(stepMinutes)).rounded()) * stepMinutes
+        return min(maxMinutes, max(minMinutes, stepped))
     }
 }
 
@@ -109,15 +143,22 @@ struct ChatMessage: Identifiable, Equatable {
     var answered = false
     /// A trainer message that is an error; the view offers Retry.
     var isError = false
+    /// Its options end with "Something else" (the server says so for the
+    /// trainer's generated replies; never for the greeting).
+    var allowsCustomAnswer = false
 
     /// The controls under this message, in order: the plain options first,
     /// then each widget.
     var answers: [ChatAnswer] {
         var answers: [ChatAnswer] = []
         let options = suggestions.filter { $0.isOption }
-        if !options.isEmpty { answers.append(.options(options)) }
+        if !options.isEmpty { answers.append(.options(options, allowCustomAnswer: allowsCustomAnswer)) }
         for suggestion in suggestions {
-            if case let .pickDays(dates) = suggestion.action { answers.append(.pickDays(suggestion, dates: dates)) }
+            switch suggestion.action {
+            case let .pickDays(dates): answers.append(.pickDays(suggestion, dates: dates))
+            case let .pickDuration(range): answers.append(.pickDuration(suggestion, range: range))
+            case .reply, .openWhiteboardScanner, .openCreateSheet, .unsupported: break
+            }
         }
         return answers
     }
@@ -145,7 +186,6 @@ struct ChatTranscript: Equatable {
     /// arrives (or if it never does). Mirrors the backend's default.
     static func bundled(firstName: String?) -> ChatTranscript {
         ChatTranscript(greeting: greetingText(firstName: firstName), suggestions: [
-            ChatSuggestion(id: "whiteboard", label: "Import Workout From Whiteboard", action: .openWhiteboardScanner),
             ChatSuggestion(id: "program_week", label: "Program My Week", action: .reply),
             ChatSuggestion(id: "write_today", label: "Write Workout for Today", action: .reply),
         ])
@@ -214,10 +254,11 @@ struct ChatTranscript: Equatable {
         }
     }
 
-    mutating func setTrainerSuggestions(_ suggestions: [ChatSuggestion]) {
+    mutating func setTrainerSuggestions(_ suggestions: [ChatSuggestion], allowCustomAnswer: Bool = false) {
         guard isAwaitingTrainer else { return }
         if messages.last?.author != .trainer { appendTrainerText("") }
         messages[messages.count - 1].suggestions = suggestions.filter(\.isSupported)
+        messages[messages.count - 1].allowsCustomAnswer = allowCustomAnswer
     }
 
     /// Ends the turn. `text` is the whole reply as the server saw it; when
@@ -260,6 +301,23 @@ struct ChatTranscript: Equatable {
     /// What goes to the server for a turn: every message except errors.
     var turnMessages: [ChatMessage] {
         messages.filter { !$0.isError && !$0.text.isEmpty }
+    }
+
+    // MARK: Time
+
+    /// What the duration slider sends: "I have 1 hour 15 minutes."
+    static func pickedDurationMessage(minutes: Int) -> String {
+        "I have \(durationText(minutes: minutes))."
+    }
+
+    /// A time in words: "20 minutes", "1 hour", "1 hour 15 minutes", "2 hours".
+    static func durationText(minutes: Int) -> String {
+        let hours = minutes / 60
+        let rest = minutes % 60
+        let hourText = hours == 1 ? "1 hour" : "\(hours) hours"
+        let minuteText = rest == 1 ? "1 minute" : "\(rest) minutes"
+        if hours == 0 { return minuteText }
+        return rest == 0 ? hourText : "\(hourText) \(minuteText)"
     }
 
     // MARK: Days

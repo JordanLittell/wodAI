@@ -26,9 +26,11 @@ struct AssistantChatTests {
     }
 
     @Test func bundledGreetingOffersTheServersDefaultOptions() {
+        // The whiteboard is the camera button beside the message field now.
         let chat = ChatTranscript.bundled(firstName: nil)
-        #expect(chat.tappableSuggestions.map(\.id) == ["whiteboard", "program_week", "write_today"])
-        #expect(chat.tappableSuggestions.map(\.action) == [.openWhiteboardScanner, .reply, .reply])
+        #expect(chat.tappableSuggestions.map(\.id) == ["program_week", "write_today"])
+        #expect(chat.tappableSuggestions.map(\.action) == [.reply, .reply])
+        #expect(chat.messages[0].answers == [.options(chat.messages[0].suggestions, allowCustomAnswer: false)])
     }
 
     @Test func optionsAreLetteredInOrder() {
@@ -148,7 +150,7 @@ struct AssistantChatTests {
         let viewModel = AssistantChatViewModel(loadGreeting: { throw Offline() }, defaults: defaults())
         await viewModel.load()
         #expect(viewModel.transcript.messages[0].text == "Hey, how can I help you today?")
-        #expect(viewModel.transcript.tappableSuggestions.map(\.id) == ["whiteboard", "program_week", "write_today"])
+        #expect(viewModel.transcript.tappableSuggestions.map(\.id) == ["program_week", "write_today"])
     }
 
     @MainActor @Test func handsClientActionsToThePageOnce() async {

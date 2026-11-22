@@ -82,7 +82,7 @@ struct AssistantView: View {
         }
         .overlay {
             if let chat {
-                AssistantChatView(viewModel: chat, onClose: closeChat)
+                AssistantChatView(viewModel: chat, leadingAccessories: chatAccessories(for: chat), onClose: closeChat)
             }
         }
         // The chat is full screen, and an overlay can't cover the bar. It
@@ -230,6 +230,17 @@ struct AssistantView: View {
         withAnimation(.spring(duration: 0.35)) { self.chat = chat }
     }
 
+    /// The buttons beside the chat's message field: the whiteboard camera.
+    private func chatAccessories(for chat: AssistantChatViewModel) -> [ChatBarAccessory] {
+        [
+            .whiteboardCamera { [weak chat] in
+                guard let chat else { return }
+                chat.recordAccessoryTapped("whiteboard")
+                runClientAction(ChatSuggestion(id: "whiteboard", label: "Scan whiteboard", action: .openWhiteboardScanner), from: chat)
+            },
+        ]
+    }
+
     private func closeChat() {
         chat?.recordClose()
         chat?.end()
@@ -252,7 +263,7 @@ struct AssistantView: View {
             chat.recordHandOff("open_create_sheet")
             closeChat()
             startAdding(.createWithAI)
-        case .reply, .pickDays, .unsupported: break
+        case .reply, .pickDays, .pickDuration, .unsupported: break
         }
     }
 
