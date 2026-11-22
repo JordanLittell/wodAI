@@ -1,0 +1,76 @@
+# The coach chat's workout preview: streams a session like WorkoutGeneration
+# but saves nothing, ending with GenerationPreview (an unsaved draft) or
+# GenerationFailed. A first preview takes `request`, `scheduledDate` and the
+# chat's `conversationId`; a revision takes `reviseDraftId` and the athlete's
+# `feedback`. The draft's `message` goes in the chat transcript as the
+# trainer's, which is how the coach knows a preview is showing.
+subscription WorkoutPreview(
+  $request: String
+  $scheduledDate: String
+  $conversationId: ID
+  $reviseDraftId: ID
+  $feedback: String
+) {
+  workoutPreview(
+    request: $request
+    scheduledDate: $scheduledDate
+    conversationId: $conversationId
+    reviseDraftId: $reviseDraftId
+    feedback: $feedback
+  ) {
+    __typename
+    ... on GenerationSession {
+      name
+      description
+      stimulus
+    }
+    ... on GenerationStrengthBlock {
+      order
+      name
+      instructions
+    }
+    ... on GenerationStrengthSet {
+      order
+      setOrder
+      reps
+      weight
+      rpe
+      exercise {
+        name
+        muscleGroups
+        videoUrl
+      }
+    }
+    ... on GenerationHiitBlock {
+      order
+      hiitWorkout {
+        ...GeneratedHiitWorkout
+      }
+    }
+    ... on GenerationDraftHiitBlock {
+      order
+      name
+      format
+      displayText
+      stimulus
+    }
+    ... on GenerationPreview {
+      draft {
+        id
+        revision
+        message
+      }
+    }
+    ... on GenerationFailed {
+      message
+    }
+  }
+}
+
+# Saves a previewed draft as a session on its day; accepting again returns
+# the same session.
+mutation AcceptWorkoutDraft($id: ID!) {
+  acceptWorkoutDraft(id: $id) {
+    ...SessionDetails
+  }
+}

@@ -78,10 +78,15 @@ struct AssistantChatTrackingTests {
                 $0.finish()
             }
         })
-        viewModel.onAction = { _ in viewModel.recordHandOff("plan_week") }
+        var handedOff = false
+        viewModel.onAction = { _ in
+            viewModel.recordHandOff("plan_week")
+            handedOff = true
+        }
 
         viewModel.tap(week)
-        await waitUntil { !viewModel.transcript.isAwaitingTrainer }
+        // The action is handed over just after the turn's last event.
+        await waitUntil { handedOff }
         viewModel.recordClose()
 
         #expect(events() == [

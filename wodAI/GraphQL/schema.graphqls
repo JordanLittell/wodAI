@@ -466,6 +466,7 @@ type Mutation {
   setMovementExcluded(exerciseId: Int!, excluded: Boolean!): HIITExercise!
   setSkillLevel(ladder: String!, level: String): SkillLadder!
   endConversation(id: ID!): Boolean!
+  acceptWorkoutDraft(id: ID!): Workout!
   updateMemoryItem(id: ID!, text: String, weeks: Int): MemoryItem!
   removeMemoryItem(id: ID!): Boolean!
   createTag(name: String!, description: String!, category: String): Tag!
@@ -478,6 +479,7 @@ type Mutation {
 
 type Subscription {
   workoutGeneration(request: String, scheduledDate: String): WorkoutGenerationEvent!
+  workoutPreview(request: String, scheduledDate: String, conversationId: ID, reviseDraftId: ID, feedback: String): WorkoutGenerationEvent!
   weeklyPlanGeneration(timezone: String!): WeeklyPlanGenerationEvent!
   whiteboardImport(input: WhiteboardImportInput!): WorkoutGenerationEvent!
   assistantTurn(input: AssistantTurnInput!): AssistantTurnEvent!
@@ -489,7 +491,7 @@ input WhiteboardImportInput {
   scheduledDate: String!
 }
 
-union WorkoutGenerationEvent = GenerationSession | GenerationStrengthBlock | GenerationStrengthSet | GenerationHiitBlock | GenerationDraftHiitBlock | GenerationComplete | GenerationFailed
+union WorkoutGenerationEvent = GenerationSession | GenerationStrengthBlock | GenerationStrengthSet | GenerationHiitBlock | GenerationDraftHiitBlock | GenerationComplete | GenerationPreview | GenerationFailed
 
 type GenerationSession {
   name: String!
@@ -534,6 +536,19 @@ type GenerationComplete {
 
 type GenerationFailed {
   message: String!
+}
+
+type GenerationPreview {
+  draft: WorkoutDraft!
+}
+
+type WorkoutDraft {
+  id: ID!
+  revision: Int!
+  summary: String!
+  message: String!
+  scheduledDate: String
+  expiresAt: DateTime!
 }
 
 union WeeklyPlanGenerationEvent = GenerationScheduledSession | GenerationStrengthBlock | GenerationStrengthSet | GenerationHiitBlock | GenerationDraftHiitBlock | GenerationSessionSaved | WeeklyPlanComplete | GenerationFailed
@@ -1153,6 +1168,8 @@ enum AssistantActionKind {
   GENERATE_SESSION
   PLAN_WEEK
   OPEN_WHITEBOARD_SCANNER
+  REVISE_SESSION
+  ACCEPT_SESSION
 }
 
 type AssistantAction {

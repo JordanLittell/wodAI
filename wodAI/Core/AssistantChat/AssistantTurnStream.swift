@@ -60,6 +60,10 @@ struct AssistantTurnAction: Equatable {
         case generateSession
         case planWeek
         case openWhiteboardScanner
+        /// The workout preview showing in the chat: revise it with `request`
+        /// as the feedback, or save it. The chat runs these itself.
+        case reviseSession
+        case acceptSession
         /// One this version of the app doesn't know; dropped.
         case unsupported(String)
 
@@ -68,6 +72,8 @@ struct AssistantTurnAction: Equatable {
             case "GENERATE_SESSION": self = .generateSession
             case "PLAN_WEEK": self = .planWeek
             case "OPEN_WHITEBOARD_SCANNER": self = .openWhiteboardScanner
+            case "REVISE_SESSION": self = .reviseSession
+            case "ACCEPT_SESSION": self = .acceptSession
             default: self = .unsupported(serverValue)
             }
         }

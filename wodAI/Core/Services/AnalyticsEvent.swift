@@ -26,6 +26,11 @@ enum AnalyticsEvent: Equatable {
     /// The chat closed. `stage` is how far it got: "greeting" (nothing tapped
     /// or sent), "chatting", "error" (it ended on an error) or "handed_off".
     case assistantClosed(flow: String?, stage: String, turns: Int)
+    /// A workout preview finished streaming into the chat; `revision` is 0
+    /// for the first, then 1, 2… for each change asked for.
+    case assistantPreviewShown(flow: String?, revision: Int)
+    /// The athlete accepted a preview (button or in words) and it saved.
+    case assistantPreviewAccepted(flow: String?, revision: Int)
     /// The athlete corrected an item on Your training ("focus", "habit",
     /// "avoid"); `changedLength` when they changed a focus block's length.
     case memoryEdited(kind: String, changedLength: Bool)
@@ -40,6 +45,8 @@ enum AnalyticsEvent: Equatable {
         case .assistantFlowCompleted: return "assistant_flow_completed"
         case .assistantFlowFailed: return "assistant_flow_failed"
         case .assistantClosed: return "assistant_closed"
+        case .assistantPreviewShown: return "assistant_preview_shown"
+        case .assistantPreviewAccepted: return "assistant_preview_accepted"
         case .memoryEdited: return "memory_edited"
         case .memoryRemoved: return "memory_removed"
         }
@@ -66,6 +73,9 @@ enum AnalyticsEvent: Equatable {
             flow = f
         case let .assistantClosed(f, stage, turns):
             properties = ["stage": stage, "turns": turns]
+            flow = f
+        case let .assistantPreviewShown(f, revision), let .assistantPreviewAccepted(f, revision):
+            properties = ["revision": revision]
             flow = f
         case let .memoryEdited(kind, changedLength):
             return ["kind": kind, "changed_length": changedLength]

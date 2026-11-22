@@ -54,22 +54,54 @@ extension AssistantViewModel {
     }
 }
 extension AssistantChatViewModel {
-    /// The bundled greeting and a canned reply, without the network: the live API
+    /// The bundled greeting and canned replies, without the network: the live API
     /// rejects the stand-in athlete's token, and that signs the app out.
+    /// "Write Workout for Today" writes a canned preview ("UI Preview": a
+    /// strength block and a metcon), which Accept saves as is.
     static func uiTesting() -> AssistantChatViewModel {
         let bundled = ChatTranscript.bundled(firstName: nil).messages[0]
         return AssistantChatViewModel(
             loadGreeting: { ChatGreeting(text: bundled.text, suggestions: bundled.suggestions) },
-            runTurn: { _ in
+            runTurn: { request in
                 AsyncThrowingStream { continuation in
-                    continuation.yield(.text("Got it."))
-                    continuation.yield(.complete("Got it."))
+                    if request.messages.last?.text == "Write Workout for Today" {
+                        continuation.yield(.text("Here's a leg day."))
+                        continuation.yield(.action(AssistantTurnAction(kind: .generateSession, request: "legs")))
+                        continuation.yield(.complete("Here's a leg day."))
+                    } else {
+                        continuation.yield(.text("Got it."))
+                        continuation.yield(.complete("Got it."))
+                    }
                     continuation.finish()
                 }
+            },
+            runPreview: { _ in
+                AsyncThrowingStream { continuation in
+                    for event in uiTestingPreview { continuation.yield(event) }
+                    continuation.yield(.preview(WorkoutDraftPreview(id: "ui-draft", revision: 0, message: "Here's your workout preview.")))
+                    continuation.finish()
+                }
+            },
+            acceptDraft: { _ in
+                var progress = GenerationProgress()
+                uiTestingPreview.forEach { progress.apply($0) }
+                var session = progress.session!
+                session.id = "ui-accepted"
+                return session
             },
             endConversation: { _ in },
             defaults: UserDefaults(suiteName: "ui-testing") ?? .standard
         )
     }
+
+    private static let uiTestingPreview: [GenerationEvent] = [
+        .session(name: "UI Preview", description: "Squats, then a short sprint.", stimulus: ""),
+        .strengthBlock(order: 0, name: "Back Squat", instructions: ""),
+        .strengthSet(order: 0, component: StrengthComponent(order: 0, reps: 5, weight: 225, rpe: 8, exercise: ExerciseName(name: "Back Squat", muscleGroups: [], videoURL: nil))),
+        .strengthSet(order: 0, component: StrengthComponent(order: 1, reps: 5, weight: 225, rpe: 8, exercise: ExerciseName(name: "Back Squat", muscleGroups: [], videoURL: nil))),
+        .hiitBlock(order: 1, name: "Sprint Finish", workout: WorkoutGenerationStream.draftWorkout(
+            name: "Sprint Finish", format: "AMRAP 8", displayText: "AMRAP 8\n10 Burpees\n200m Run", stimulus: "Go hard."
+        )),
+    ]
 }
 #endif

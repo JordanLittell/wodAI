@@ -15,6 +15,11 @@ import UIKit
 import Apollo
 import WodAiAPI
 
+/// Streams a workout preview (workoutPreview); swapped out in tests.
+typealias WorkoutPreviewRunner = (WorkoutPreviewRequest) -> AsyncThrowingStream<GenerationEvent, Error>
+/// Saves a previewed draft (acceptWorkoutDraft) and returns the saved session.
+typealias WorkoutDraftAcceptor = (String) async throws -> AssistantSession
+
 /// The server's opening message, Apollo-free.
 struct ChatGreeting: Equatable {
     let text: String
@@ -33,12 +38,22 @@ final class AssistantChatViewModel: ObservableObject {
     /// week, open the scanner), handed over once the turn ends. The Workout
     /// page runs it through its existing flows.
     var onAction: (AssistantTurnAction) -> Void = { _ in }
+    /// A preview the athlete accepted, as saved. The Workout page closes the
+    /// chat and shows it on its day.
+    var onPreviewAccepted: (AssistantSession) -> Void = { _ in }
+
+    /// Each preview message's blocks, by message id, as they stream in.
+    @Published private(set) var previewSessions: [UUID: AssistantSession] = [:]
+    /// Bumped by "Change something", so the view focuses the message field.
+    @Published private(set) var changeRequest = 0
 
     /// This chat's id: a new one each time the chat opens (a new view model).
     let conversationId: String
 
     private let loadGreeting: () async throws -> ChatGreeting
     private let runTurn: AssistantTurnRunner
+    private let runPreview: WorkoutPreviewRunner
+    private let acceptDraft: WorkoutDraftAcceptor
     /// Tells the server the chat closed; swapped out in tests.
     private let endConversation: (String) async -> Void
     private let defaults: UserDefaults
@@ -53,6 +68,8 @@ final class AssistantChatViewModel: ObservableObject {
     /// The turn in flight. Nonisolated so `deinit` can cancel it; only
     /// touched on the main actor otherwise.
     nonisolated(unsafe) private var turnTask: Task<Void, Never>?
+    /// The preview streaming in, or the accept in flight; same rules.
+    nonisolated(unsafe) private var previewTask: Task<Void, Never>?
 
     /// Shown when a turn fails without a message for the athlete. Mirrors the
     /// backend's.
@@ -67,6 +84,8 @@ final class AssistantChatViewModel: ObservableObject {
     init(
         loadGreeting: @escaping () async throws -> ChatGreeting = AssistantChatViewModel.fetchGreeting,
         runTurn: @escaping AssistantTurnRunner = { AssistantTurnStream().events(for: $0) },
+        runPreview: @escaping WorkoutPreviewRunner = { WorkoutGenerationStream().previewEvents($0) },
+        acceptDraft: @escaping WorkoutDraftAcceptor = AssistantChatViewModel.sendAcceptDraft,
         endConversation: @escaping (String) async -> Void = AssistantChatViewModel.sendEndConversation,
         defaults: UserDefaults = .standard,
         track: @escaping (AnalyticsEvent) -> Void = AnalyticsService.capture,
@@ -75,6 +94,8 @@ final class AssistantChatViewModel: ObservableObject {
         self.conversationId = conversationId
         self.loadGreeting = loadGreeting
         self.runTurn = runTurn
+        self.runPreview = runPreview
+        self.acceptDraft = acceptDraft
         self.endConversation = endConversation
         self.defaults = defaults
         self.track = track
@@ -87,6 +108,7 @@ final class AssistantChatViewModel: ObservableObject {
 
     deinit {
         turnTask?.cancel()
+        previewTask?.cancel()
     }
 
     var canType: Bool { true }
@@ -152,6 +174,7 @@ final class AssistantChatViewModel: ObservableObject {
     /// Stops the turn in flight (the chat closed). What streamed so far stays,
     /// followed by an error the athlete can retry from.
     func cancelTurn() {
+        cancelPreview()
         guard let task = turnTask else { return }
         task.cancel()
         turnTask = nil
@@ -237,7 +260,7 @@ final class AssistantChatViewModel: ObservableObject {
                 // A stream that ends without `complete` still ends the turn.
                 self.transcript.finishTrainerReply()
                 self.turnTask = nil
-                if let action { self.onAction(action) }
+                if let action { self.run(action) }
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 self.turnTask = nil
@@ -268,6 +291,8 @@ final class AssistantChatViewModel: ObservableObject {
         case .generateSession: return "On it, writing your workout now."
         case .planWeek: return "On it, planning your week now."
         case .openWhiteboardScanner: return "Opening the scanner."
+        case .reviseSession: return "On it, changing that now."
+        case .acceptSession: return "Saving it to your Workout page."
         case .unsupported: return ""
         }
     }
@@ -287,6 +312,104 @@ final class AssistantChatViewModel: ObservableObject {
         default:
             return genericFailure
         }
+    }
+
+    // MARK: Workout preview
+
+    /// What the trainer ended a turn on. A session is previewed in the chat,
+    /// revised or accepted here; anything else goes to the Workout page.
+    private func run(_ action: AssistantTurnAction) {
+        switch action.kind {
+        case .generateSession:
+            guard let request = action.request, !request.isEmpty else { return }
+            startPreview(WorkoutPreviewRequest(request: request, scheduledDate: action.scheduledDate, conversationId: conversationId), revision: 0)
+        case .reviseSession:
+            guard let feedback = action.request, !feedback.isEmpty else { return }
+            guard let current = transcript.currentPreview, let draftId = current.preview?.draftId, let revision = current.preview?.revision else {
+                say(Self.noPreview)
+                return
+            }
+            startPreview(WorkoutPreviewRequest(reviseDraftId: draftId, feedback: feedback), revision: revision + 1)
+        case .acceptSession:
+            accept()
+        case .planWeek, .openWhiteboardScanner, .unsupported:
+            onAction(action)
+        }
+    }
+
+    /// When the coach acts on a preview there isn't (it was never shown).
+    static let noPreview = "I don't have a preview to work from. Ask me to write today's workout again."
+    /// When a preview's stream ends without its draft.
+    static let previewStoppedEarly = "That preview stopped partway. Please try again."
+
+    private func startPreview(_ request: WorkoutPreviewRequest, revision: Int) {
+        guard let id = transcript.startPreview(revision: revision) else { return }
+        let events = runPreview(request)
+        previewTask = Task { [weak self] in
+            var progress = GenerationProgress()
+            do {
+                for try await event in events {
+                    guard let self, !Task.isCancelled else { return }
+                    progress.apply(event)
+                    if let session = progress.session { self.previewSessions[id] = session }
+                }
+                guard let self, !Task.isCancelled else { return }
+                self.previewTask = nil
+                guard let draft = progress.draft else {
+                    self.failPreview(id, Self.previewStoppedEarly)
+                    return
+                }
+                self.transcript.finishPreview(id, draftId: draft.id, revision: draft.revision, message: draft.message)
+                self.track(.assistantPreviewShown(flow: self.transcript.flow, revision: draft.revision))
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.previewTask = nil
+                self.track(.assistantFlowFailed(flow: self.transcript.flow, reason: Self.failureReason(error)))
+                self.failPreview(id, Self.message(for: error))
+            }
+        }
+    }
+
+    private func failPreview(_ id: UUID, _ message: String) {
+        previewSessions[id] = nil
+        transcript.failPreview(id, message: message)
+    }
+
+    /// Stops a preview streaming in (the chat closed); it's dropped.
+    private func cancelPreview() {
+        guard let task = previewTask else { return }
+        task.cancel()
+        previewTask = nil
+        if let streaming = transcript.messages.last(where: { $0.preview?.state == .streaming }) {
+            failPreview(streaming.id, Self.interruptedReply)
+        }
+    }
+
+    /// Saves the current preview (the Accept button, or the coach's
+    /// accept_workout). Once saved, the Workout page takes over.
+    func accept() {
+        let revision = transcript.currentPreview?.preview?.revision ?? 0
+        guard let draftId = transcript.beginAccepting() else { return }
+        UISelectionFeedbackGenerator().selectionChanged()
+        previewTask = Task { [weak self, acceptDraft] in
+            do {
+                let session = try await acceptDraft(draftId)
+                guard let self, !Task.isCancelled else { return }
+                self.previewTask = nil
+                self.track(.assistantPreviewAccepted(flow: self.transcript.flow, revision: revision))
+                self.onPreviewAccepted(session)
+            } catch {
+                guard let self, !Task.isCancelled else { return }
+                self.previewTask = nil
+                self.transcript.acceptFailed(Self.message(for: error))
+            }
+        }
+    }
+
+    /// "Change something": the athlete types what to change, as an ordinary
+    /// message to the coach.
+    func askForChanges() {
+        changeRequest += 1
     }
 
     /// Posts a note from the trainer, e.g. why a tapped option can't run yet.
@@ -345,5 +468,30 @@ final class AssistantChatViewModel: ObservableObject {
 
     enum GreetingError: Error {
         case server(String)
+    }
+
+    /// Saves a draft; a refusal (expired, replaced) carries the server's
+    /// message for the athlete as `WorkoutGenerationError.server`.
+    nonisolated static func sendAcceptDraft(_ id: String) async throws -> AssistantSession {
+        let data: AcceptWorkoutDraftMutation.Data = try await withCheckedThrowingContinuation { continuation in
+            Network.shared.client.perform(mutation: AcceptWorkoutDraftMutation(id: id)) { result in
+                switch result {
+                case let .success(graphQLResult):
+                    if let errors = graphQLResult.errors, !errors.isEmpty {
+                        let messages = errors.compactMap(\.message).joined(separator: "; ")
+                        TelemetryService.captureGraphQLErrors(messages: messages, operation: "AcceptWorkoutDraft")
+                        continuation.resume(throwing: WorkoutGenerationError.server(messages))
+                    } else if let data = graphQLResult.data {
+                        continuation.resume(returning: data)
+                    } else {
+                        continuation.resume(throwing: WorkoutGenerationError.server(""))
+                    }
+                case let .failure(error):
+                    TelemetryService.captureError(error, tags: ["operation": "AcceptWorkoutDraft"])
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+        return AssistantViewModel.session(from: data.acceptWorkoutDraft.fragments.sessionDetails)
     }
 }

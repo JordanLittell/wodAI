@@ -31,6 +31,30 @@ enum GenerationEvent {
     case hiitBlock(order: Int, name: String, workout: HIITWorkoutItem)
     /// The session as saved; it replaces everything streamed before it.
     case complete(AssistantSession)
+    /// The coach chat's preview (workoutPreview): the session streamed
+    /// before it, unsaved, as a draft to accept or revise.
+    case preview(WorkoutDraftPreview)
+}
+
+/// An unsaved session the coach chat previewed (the backend's WorkoutDraft).
+struct WorkoutDraftPreview: Equatable {
+    let id: String
+    /// 0 for the first preview, then 1, 2… per revision.
+    let revision: Int
+    /// The trainer message the chat keeps in its transcript, so the coach
+    /// knows a preview is showing ("Here's your workout preview. …").
+    let message: String
+}
+
+/// What a workoutPreview subscription asks for: a first preview (`request`,
+/// `scheduledDate`, `conversationId`) or a revision (`reviseDraftId`,
+/// `feedback`).
+struct WorkoutPreviewRequest: Equatable {
+    var request: String? = nil
+    var scheduledDate: String? = nil
+    var conversationId: String? = nil
+    var reviseDraftId: String? = nil
+    var feedback: String? = nil
 }
 
 enum WorkoutGenerationError: LocalizedError {
@@ -97,10 +121,31 @@ struct WorkoutGenerationStream {
         }
     }
 
-    /// Maps one result: `complete` ends the stream.
+    /// The coach chat's preview, streamed the same way as `events()` but
+    /// saved as nothing: it ends with `.preview(draft)`.
+    func previewEvents(_ request: WorkoutPreviewRequest) -> AsyncThrowingStream<GenerationEvent, Error> {
+        run(
+            WorkoutPreviewSubscription(
+                request: request.request.map { .some($0) } ?? .none,
+                scheduledDate: request.scheduledDate.map { .some($0) } ?? .none,
+                conversationId: request.conversationId.map { .some($0) } ?? .none,
+                reviseDraftId: request.reviseDraftId.map { .some($0) } ?? .none,
+                feedback: request.feedback.map { .some($0) } ?? .none
+            ),
+            operation: "WorkoutPreview",
+            fallbackMessage: "Unable to preview a workout."
+        ) { data in
+            let event = data.workoutPreview
+            if let failed = event.asGenerationFailed { return .failed(failed.message) }
+            return Self.step(Self.event(from: event))
+        }
+    }
+
+    /// Maps one result: `complete` (or a preview's draft) ends the stream.
     private static func step(_ event: GenerationEvent?) -> SubscriptionStep<GenerationEvent> {
         switch event {
         case let .complete(session)?: return .last(.complete(session))
+        case let .preview(draft)?: return .last(.preview(draft))
         case let event?: return .event(event)
         case nil: return .skip
         }
@@ -203,6 +248,52 @@ struct WorkoutGenerationStream {
 }
 
 extension WorkoutGenerationStream {
+    static func event(from event: WorkoutPreviewSubscription.Data.WorkoutPreview) -> GenerationEvent? {
+        if let session = event.asGenerationSession {
+            return .session(name: session.name, description: session.description, stimulus: session.stimulus)
+        }
+        if let block = event.asGenerationStrengthBlock {
+            return .strengthBlock(order: block.order, name: block.name, instructions: block.instructions)
+        }
+        if let set = event.asGenerationStrengthSet {
+            return .strengthSet(order: set.order, component: StrengthComponent(
+                order: set.setOrder,
+                reps: set.reps,
+                weight: set.weight,
+                rpe: set.rpe,
+                exercise: ExerciseName(
+                    name: set.exercise.name,
+                    muscleGroups: ExerciseName.muscleGroups(fromCatalog: set.exercise.muscleGroups),
+                    videoURL: set.exercise.videoUrl.flatMap(URL.init(string:))
+                )
+            ))
+        }
+        if let block = event.asGenerationHiitBlock {
+            let hiit = block.hiitWorkout.fragments.generatedHiitWorkout
+            return .hiitBlock(order: block.order, name: hiit.name ?? "Metcon", workout: HIITWorkoutItem(
+                id: hiit.id,
+                format: hiit.format,
+                displayText: hiit.displayText,
+                stimulus: hiit.stimulus,
+                constraintType: hiit.constraintType,
+                constraintMagnitude: hiit.constraintMagnitude,
+                timeCap: hiit.timeCap,
+                timingScheme: hiit.timingScheme.flatMap { WodTimerConfig(fragment: $0) },
+                tags: [],
+                name: hiit.name
+            ))
+        }
+        if let draft = event.asGenerationDraftHiitBlock {
+            return .hiitBlock(order: draft.order, name: draft.name, workout: Self.draftWorkout(
+                name: draft.name, format: draft.format, displayText: draft.displayText, stimulus: draft.stimulus
+            ))
+        }
+        if let preview = event.asGenerationPreview {
+            return .preview(WorkoutDraftPreview(id: preview.draft.id, revision: preview.draft.revision, message: preview.draft.message))
+        }
+        return nil
+    }
+
     /// A metcon that isn't saved yet (a whiteboard import's, or one written
     /// for a request): no id or timing, just enough to draw the card until
     /// the saved session in `complete` replaces it.
@@ -243,6 +334,8 @@ struct GenerationProgress {
     private var strength: [Int: Strength] = [:]
     private var hiit: [Int: (name: String, workout: HIITWorkoutItem)] = [:]
     private var saved: AssistantSession?
+    /// A preview's draft, once it's whole. The blocks stay the streamed ones.
+    private(set) var draft: WorkoutDraftPreview?
 
     /// Generation programs today; a whiteboard import passes the day it's for.
     init(scheduledDate: Date = Date()) {
@@ -267,6 +360,8 @@ struct GenerationProgress {
             hiit[order] = (name, workout)
         case let .complete(session):
             saved = session
+        case let .preview(preview):
+            draft = preview
         }
     }
 

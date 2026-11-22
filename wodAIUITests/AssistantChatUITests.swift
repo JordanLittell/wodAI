@@ -48,6 +48,28 @@ final class AssistantChatUITests: XCTestCase {
         XCTAssertTrue(navigationBar.waitForExistence(timeout: 5))
     }
 
+    /// Write Workout for Today ends in a lettered preview in the chat;
+    /// Accept closes the chat and the session is on the Workout page.
+    @MainActor
+    func testAPreviewIsAcceptedOntoTheWorkoutPage() throws {
+        app.buttons["assistantButton"].tap()
+        let writeToday = app.buttons["Write Workout for Today"]
+        XCTAssertTrue(writeToday.waitForExistence(timeout: 5))
+        writeToday.tap()
+
+        let accept = app.buttons["preview-accept"]
+        XCTAssertTrue(accept.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["UI Preview"].exists)
+        XCTAssertTrue(app.staticTexts["Back Squat"].exists)
+        XCTAssertTrue(app.buttons["preview-change"].exists)
+        attachScreenshot("preview-in-chat")
+
+        accept.tap()
+        XCTAssertTrue(app.buttons["assistantButton"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["UI Preview"].waitForExistence(timeout: 5))
+        attachScreenshot("preview-accepted")
+    }
+
     private func waitForDisappearance(of element: XCUIElement) -> Bool {
         let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element)
         return XCTWaiter().wait(for: [gone], timeout: 5) == .completed

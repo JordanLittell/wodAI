@@ -39,6 +39,7 @@ public enum SchemaMetadata: ApolloAPI.SchemaMetadata {
     case "GenerationDraftHiitBlock": return WodAiAPI.Objects.GenerationDraftHiitBlock
     case "GenerationFailed": return WodAiAPI.Objects.GenerationFailed
     case "GenerationHiitBlock": return WodAiAPI.Objects.GenerationHiitBlock
+    case "GenerationPreview": return WodAiAPI.Objects.GenerationPreview
     case "GenerationSession": return WodAiAPI.Objects.GenerationSession
     case "GenerationStrengthBlock": return WodAiAPI.Objects.GenerationStrengthBlock
     case "GenerationStrengthSet": return WodAiAPI.Objects.GenerationStrengthSet
@@ -80,6 +81,7 @@ public enum SchemaMetadata: ApolloAPI.SchemaMetadata {
     case "WeeklyPlanJob": return WodAiAPI.Objects.WeeklyPlanJob
     case "WodTimerConfig": return WodAiAPI.Objects.WodTimerConfig
     case "Workout": return WodAiAPI.Objects.Workout
+    case "WorkoutDraft": return WodAiAPI.Objects.WorkoutDraft
     case "WorkoutHiitPiece": return WodAiAPI.Objects.WorkoutHiitPiece
     default: return nil
     }

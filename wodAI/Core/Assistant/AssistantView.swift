@@ -226,6 +226,10 @@ struct AssistantView: View {
             guard let chat else { return }
             runAction(action, from: chat)
         }
+        chat.onPreviewAccepted = { [weak chat] session in
+            guard let chat else { return }
+            showAccepted(session, from: chat)
+        }
         chat.recordOpen()
         withAnimation(.spring(duration: 0.35)) { self.chat = chat }
     }
@@ -268,24 +272,13 @@ struct AssistantView: View {
     }
 
     /// What the coach finished a flow with. Like the whiteboard option, the
-    /// chat closes and the result shows on the Workout page: the new session
-    /// streaming into today, or the planning banner. While something is
-    /// already being added or planned, the coach says so instead, so one
-    /// can't start twice.
+    /// chat closes and the result shows on the Workout page: the planning
+    /// banner, or the scanner. While something is already being added or
+    /// planned, the coach says so instead, so one can't start twice. A
+    /// session isn't here: the chat previews it, and `showAccepted` takes
+    /// over once the athlete accepts.
     private func runAction(_ action: AssistantTurnAction, from chat: AssistantChatViewModel) {
         switch action.kind {
-        case .generateSession:
-            guard let request = action.request, !request.isEmpty else { return }
-            guard !viewModel.isAddingSession else {
-                chat.say("A session is still coming in. Give it a moment, then ask me again.")
-                return
-            }
-            chat.recordHandOff("generate_session")
-            closeChat()
-            viewModel.dismissAddError()
-            withAnimation(.spring(duration: 0.35)) {
-                viewModel.createSessionToday(request: request)
-            }
         case .planWeek:
             guard !action.dates.isEmpty else { return }
             guard viewModel.planningNotice != .planning else {
@@ -303,8 +296,19 @@ struct AssistantView: View {
             chat.recordHandOff("open_whiteboard_scanner")
             closeChat()
             startAdding(.importWhiteboard)
-        case .unsupported:
+        case .generateSession, .reviseSession, .acceptSession, .unsupported:
+            // The chat runs the preview's actions itself.
             break
+        }
+    }
+
+    /// A preview the athlete accepted in the chat, already saved: the chat
+    /// closes and the session shows on its day.
+    private func showAccepted(_ session: AssistantSession, from chat: AssistantChatViewModel) {
+        chat.recordHandOff("accept_session")
+        closeChat()
+        withAnimation(.spring(duration: 0.35)) {
+            viewModel.addAcceptedSession(session)
         }
     }
 
@@ -531,36 +535,6 @@ struct AssistantView: View {
 
     // MARK: - Blocks
 
-    /// The block's letter, or a check once every component is done.
-    private func blockLetter(_ label: String, completed: Bool) -> some View {
-        ZStack {
-            Circle()
-                .fill(completed ? Color("Success") : Color.brandPrimary)
-                .frame(width: 40, height: 40)
-            if completed {
-                Image(systemName: "checkmark")
-                    .font(.body.weight(.bold))
-                    .foregroundColor(.white)
-                    .transition(.scale.combined(with: .opacity))
-            } else {
-                Text(label)
-                    .foregroundColor(Color.white)
-                    .font(Font.body.monospacedDigit())
-            }
-        }
-        .padding(10)
-    }
-
-    private var completedTag: some View {
-        Label("Completed", systemImage: "checkmark.seal.fill")
-            .font(.caption.weight(.semibold))
-            .foregroundColor(Color("Success"))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(Color("Success").opacity(0.12)))
-            .transition(.opacity)
-    }
-
     /// Wraps a block in a `NavigationLink` that opens the block pager on it
     /// (strength → the strength screen, HIIT → the Metcon screen); `.other`
     /// blocks, and blocks of a session still streaming in, aren't tappable.
@@ -568,70 +542,12 @@ struct AssistantView: View {
     private func blockLink(_ block: AssistantBlock, in session: AssistantSession) -> some View {
         if block.isOpenable && !session.isPending {
             NavigationLink(value: AssistantBlockRoute(sessionId: session.id, blockId: block.id)) {
-                blockView(block)
+                SessionBlockView(block: block)
             }
             .buttonStyle(.plain)
         } else {
-            blockView(block)
+            SessionBlockView(block: block)
         }
-    }
-
-    private func blockView(_ block: AssistantBlock) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                blockLetter(block.letter, completed: block.isCompleted)
-                Text(block.label)
-                    .font(.headline)
-                Spacer(minLength: 8)
-                if block.isCompleted {
-                    completedTag
-                        .padding(.trailing, 10)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityValue(block.isCompleted ? "Completed" : "")
-
-
-            switch block.kind {
-            case .strength(let workout):
-                // A summary, not the StrengthWorkoutView itself: that's a full
-                // screen (GeometryReader + List) with no natural height, so
-                // inside this ScrollView it collapses to a scrollable sliver
-                // and its nav title leaks into this page's bar. The full view
-                // opens via blockLink's NavigationLink.
-                whiteboard(AssistantFormatting.whiteboardLines(
-                    workout.components
-                        .sorted { $0.order < $1.order }
-                        .map { WhiteboardSet(exercise: $0.exercise.name, reps: $0.reps, weight: $0.weight, rpe: $0.rpe) }
-                ), completed: block.isCompleted)
-            case .hiit(let workout):
-                HIITWorkoutCard(format: workout.format, displayText: workout.displayText) {
-                  
-                }
-            case .other:
-                EmptyView()
-            }
-        }
-        .background(Color.surface2)
-        .animation(.spring(duration: 0.35), value: block.isCompleted)
-    }
-    
-
-    /// The set list, drawn on the same card surface as the HIIT WOD card.
-    /// A completed block keeps its sets fully readable (it's the record of
-    /// what was lifted) and swaps the border for the success color.
-    private func whiteboard(_ lines: [String], completed: Bool) -> some View {
-        Text(lines.joined(separator: "\n"))
-            .font(.system(.body, design: .monospaced))
-            .foregroundColor(Color("PrimaryText"))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding()
-            .background(Color("Surface"))
-            .cornerRadius(16)
-            .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(completed ? Color("Success") : Color("Border"), lineWidth: completed ? 1.5 : 1)
-            )
     }
 }
 

@@ -15,6 +15,9 @@ struct AssistantChatView: View {
     let onClose: () -> Void
 
     @State private var dragOffset: CGFloat = 0
+    /// Focused by a preview's "Change something", so the athlete can type
+    /// what to change.
+    @FocusState private var messageFieldFocused: Bool
     /// Accessories whose hint is showing, read once when the chat opens.
     @State private var hinted: Set<String> = []
     private let hints = ChatBarHints()
@@ -88,7 +91,11 @@ struct AssistantChatView: View {
                             tappable: tappable(for: message),
                             onTap: viewModel.tap,
                             onAnswer: viewModel.answer,
-                            onRetry: retry(for: message)
+                            onRetry: retry(for: message),
+                            previewSession: viewModel.previewSessions[message.id],
+                            previewActionable: previewActionable(message),
+                            onAccept: viewModel.accept,
+                            onChange: viewModel.askForChanges
                         )
                         .id(message.id)
                     }
@@ -123,6 +130,9 @@ struct AssistantChatView: View {
         let lastTextLength: Int
         let lastSuggestionCount: Int
         let awaitingTrainer: Bool
+        /// A preview's blocks arrive in the view model, not the transcript.
+        let lastPreviewBlockCount: Int
+        let lastPreview: ChatPreview?
     }
 
     private var bottomKey: BottomKey {
@@ -131,8 +141,16 @@ struct AssistantChatView: View {
             messageCount: transcript.messages.count,
             lastTextLength: transcript.messages.last?.text.count ?? 0,
             lastSuggestionCount: transcript.messages.last?.suggestions.count ?? 0,
-            awaitingTrainer: transcript.isAwaitingTrainer
+            awaitingTrainer: transcript.isAwaitingTrainer,
+            lastPreviewBlockCount: transcript.messages.last.flatMap { viewModel.previewSessions[$0.id]?.blocks.count } ?? 0,
+            lastPreview: transcript.messages.last?.preview
         )
+    }
+
+    /// Only the current preview can be accepted or changed, and only while
+    /// nothing else is going on.
+    private func previewActionable(_ message: ChatMessage) -> Bool {
+        message.id == viewModel.transcript.currentPreview?.id && viewModel.transcript.canSend
     }
 
     /// Only the latest message, when it's an error, offers Try again.
@@ -210,7 +228,9 @@ struct AssistantChatView: View {
                 }
                 .accessibilityLabel(accessory.accessibilityLabel)
             }
-            TextField("Message your coach…", text: $viewModel.draft, axis: .vertical)
+            TextField(viewModel.transcript.currentPreview == nil ? "Message your coach…" : "Tell your coach what to change…", text: $viewModel.draft, axis: .vertical)
+                .focused($messageFieldFocused)
+                .onChange(of: viewModel.changeRequest) { messageFieldFocused = true }
                 .lineLimit(1...5)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -238,10 +258,25 @@ private struct ChatMessageRow: View {
     let onAnswer: (_ option: String, _ text: String) -> Void
     /// Offered under the latest message when it's an error.
     var onRetry: (() -> Void)? = nil
+    /// For a preview: its blocks so far, and whether it can be acted on.
+    var previewSession: AssistantSession? = nil
+    var previewActionable = false
+    var onAccept: () -> Void = {}
+    var onChange: () -> Void = {}
 
     var body: some View {
         VStack(alignment: message.author == .athlete ? .trailing : .leading, spacing: 8) {
-            if !message.text.isEmpty {
+            if let preview = message.preview {
+                // The card stands in for the text (the server's preview
+                // message, kept for the coach).
+                WorkoutPreviewCard(
+                    preview: preview,
+                    session: previewSession,
+                    isActionable: previewActionable,
+                    onAccept: onAccept,
+                    onChange: onChange
+                )
+            } else if !message.text.isEmpty {
                 Text(message.text)
                     .font(.body)
                     .foregroundColor(message.author == .athlete ? .white : Color("PrimaryText"))
@@ -270,7 +305,7 @@ private struct ChatMessageRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: message.author == .athlete ? .trailing : .leading)
-        .padding(message.author == .athlete ? .leading : .trailing, 40)
+        .padding(message.author == .athlete ? .leading : .trailing, message.preview == nil ? 40 : 0)
     }
 }
 

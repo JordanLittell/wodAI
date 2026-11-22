@@ -783,6 +783,20 @@ final class AssistantViewModel: ObservableObject {
         }
     }
 
+    /// A session the athlete accepted from a coach chat preview, already
+    /// saved: shown on its day (today unless the server says otherwise), on
+    /// top and open.
+    func addAcceptedSession(_ session: AssistantSession) {
+        if let date = session.scheduledDate { select(date) } else { showToday() }
+        let day = selectedDay
+        var list = sessions[day] ?? []
+        list.removeAll { $0.id == session.id }
+        list.insert(session, at: 0)
+        sessions[day] = list
+        expandOnly(session.id, on: day)
+        focusedSessionId = session.id
+    }
+
     /// Generates a session from what the athlete asked the trainer for, on
     /// today, whichever day is showing.
     func createSessionToday(request: String) {

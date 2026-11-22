@@ -130,6 +130,33 @@ struct ChatDurationRange: Equatable, Decodable {
     }
 }
 
+/// A workout preview the coach shows in the chat (the backend's
+/// workoutPreview). Its blocks live in the view model; this is where it
+/// stands.
+struct ChatPreview: Equatable {
+    enum State: Equatable {
+        /// Blocks are still arriving.
+        case streaming
+        /// Whole: it can be accepted or changed.
+        case ready(draftId: String)
+        /// Accept was tapped; waiting on the server.
+        case accepting(draftId: String)
+        /// A revision replaced it.
+        case superseded
+    }
+
+    var state: State
+    /// 0 for the first preview, then 1, 2… per revision.
+    var revision: Int
+
+    var draftId: String? {
+        switch state {
+        case let .ready(id), let .accepting(id): return id
+        case .streaming, .superseded: return nil
+        }
+    }
+}
+
 struct ChatMessage: Identifiable, Equatable {
     enum Author: Equatable { case trainer, athlete }
 
@@ -146,6 +173,10 @@ struct ChatMessage: Identifiable, Equatable {
     /// Its options end with "Something else" (the server says so for the
     /// trainer's generated replies; never for the greeting).
     var allowsCustomAnswer = false
+    /// A trainer message that is a workout preview. Its `text` is the
+    /// server's preview message once it's whole (empty while streaming, so
+    /// it isn't sent), which tells the coach a preview is showing.
+    var preview: ChatPreview? = nil
 
     /// The controls under this message, in order: the plain options first,
     /// then each widget.
@@ -177,6 +208,8 @@ struct ChatTranscript: Equatable {
     private(set) var flow: String?
     /// While the trainer is answering nothing can be tapped or sent.
     private(set) var isAwaitingTrainer = false
+    /// While a preview streams in or is being saved, nothing can be sent.
+    private(set) var isBusyWithPreview = false
 
     init(greeting: String, suggestions: [ChatSuggestion]) {
         messages = [ChatMessage(author: .trainer, text: greeting, suggestions: suggestions)]
@@ -209,11 +242,11 @@ struct ChatTranscript: Equatable {
     /// The suggestions the athlete can tap now: the last message's, if it's
     /// the trainer's and not yet answered.
     var tappableSuggestions: [ChatSuggestion] {
-        guard !isAwaitingTrainer, let last = messages.last, last.author == .trainer, !last.answered else { return [] }
+        guard !isAwaitingTrainer, !isBusyWithPreview, let last = messages.last, last.author == .trainer, !last.answered else { return [] }
         return last.suggestions
     }
 
-    var canSend: Bool { !isAwaitingTrainer }
+    var canSend: Bool { !isAwaitingTrainer && !isBusyWithPreview }
 
     /// Taps a suggestion. Returns it when the tap counts, so the caller runs
     /// its action; nil when it doesn't (an older turn's, or a second tap).
@@ -358,6 +391,75 @@ struct ChatTranscript: Equatable {
     mutating func appendTrainerNote(_ text: String) {
         guard !isAwaitingTrainer else { return }
         messages.append(ChatMessage(author: .trainer, text: text))
+    }
+
+    // MARK: Workout preview
+
+    /// What a preview replaced by a revision says in the transcript from then
+    /// on: it no longer starts with the preview prefix, so only the latest
+    /// preview is "showing" to the coach, and its blocks aren't sent twice.
+    static let supersededPreviewText = "(An earlier preview, since revised.)"
+
+    /// The preview that can be accepted or changed now: the latest whole one.
+    var currentPreview: ChatMessage? {
+        messages.last { if case .ready = $0.preview?.state { return true } else { return false } }
+    }
+
+    /// Starts a preview as a new trainer message, streaming. Nil while the
+    /// trainer is answering or another preview is under way.
+    mutating func startPreview(revision: Int) -> UUID? {
+        guard !isAwaitingTrainer, !isBusyWithPreview else { return nil }
+        markLastAnswered()
+        var message = ChatMessage(author: .trainer, text: "")
+        message.preview = ChatPreview(state: .streaming, revision: revision)
+        messages.append(message)
+        isBusyWithPreview = true
+        return message.id
+    }
+
+    /// The preview is whole: it becomes the one to accept or change, and the
+    /// one it revised (if any) is superseded.
+    mutating func finishPreview(_ id: UUID, draftId: String, revision: Int, message text: String) {
+        guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
+        for other in messages.indices where other != index {
+            if case .ready = messages[other].preview?.state {
+                messages[other].preview?.state = .superseded
+                messages[other].text = Self.supersededPreviewText
+            }
+        }
+        messages[index].preview = ChatPreview(state: .ready(draftId: draftId), revision: revision)
+        messages[index].text = text
+        isBusyWithPreview = false
+    }
+
+    /// The preview failed: its message goes (the one before it, if any,
+    /// stays current, since the server keeps it), and the coach says why.
+    mutating func failPreview(_ id: UUID, message: String) {
+        messages.removeAll { $0.id == id }
+        isBusyWithPreview = false
+        appendTrainerNote(message)
+    }
+
+    /// Accept was tapped: the current preview's draft id, or nil when there
+    /// isn't one to accept.
+    mutating func beginAccepting() -> String? {
+        guard !isAwaitingTrainer, !isBusyWithPreview,
+              let index = messages.lastIndex(where: { if case .ready = $0.preview?.state { return true } else { return false } }),
+              let draftId = messages[index].preview?.draftId
+        else { return nil }
+        messages[index].preview?.state = .accepting(draftId: draftId)
+        isBusyWithPreview = true
+        return draftId
+    }
+
+    /// The save failed: the preview can be accepted again, and the coach says why.
+    mutating func acceptFailed(_ message: String) {
+        if let index = messages.lastIndex(where: { if case .accepting = $0.preview?.state { return true } else { return false } }),
+           let draftId = messages[index].preview?.draftId {
+            messages[index].preview?.state = .ready(draftId: draftId)
+        }
+        isBusyWithPreview = false
+        appendTrainerNote(message)
     }
 
     private mutating func markLastAnswered() {

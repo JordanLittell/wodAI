@@ -175,6 +175,8 @@ struct AssistantTurnViewModelTests {
         let viewModel = AssistantChatViewModel(
             loadGreeting: { [today] in ChatGreeting(text: "Hey Jordan, how can I help you today?", suggestions: [today]) },
             runTurn: turns.run,
+            // Sessions are previewed in the chat (WorkoutPreviewTests); none here.
+            runPreview: { _ in AsyncThrowingStream { $0.finish() } },
             endConversation: ended.record,
             defaults: UserDefaults(suiteName: "AssistantTurnTests-\(UUID().uuidString)")!
         )
@@ -362,18 +364,18 @@ struct AssistantTurnViewModelTests {
         viewModel.onAction = { handed.append($0) }
         viewModel.tap(today)
 
-        let action = AssistantTurnAction(kind: .generateSession, request: "20 min EMOM", scheduledDate: "2026-10-23")
+        let action = AssistantTurnAction(kind: .planWeek, request: "Legs on Thursday", dates: ["2026-10-23"])
         turns.current?.yield(.action(action))
         await waitUntil { viewModel.transcript.messages.last?.author == .trainer }
         #expect(handed.isEmpty)
         // The trainer said nothing, so the chat says what's happening.
-        #expect(viewModel.transcript.messages.last?.text == AssistantChatViewModel.note(for: .generateSession))
+        #expect(viewModel.transcript.messages.last?.text == AssistantChatViewModel.note(for: .planWeek))
 
         turns.current?.yield(.complete(""))
         turns.current?.finish()
         await waitUntil { !handed.isEmpty }
         #expect(handed == [action])
-        #expect(viewModel.transcript.messages.last?.text == AssistantChatViewModel.note(for: .generateSession))
+        #expect(viewModel.transcript.messages.last?.text == AssistantChatViewModel.note(for: .planWeek))
     }
 
     @Test func aFailedTurnRunsNoActionAndUnknownOnesAreDropped() async {

@@ -13,6 +13,7 @@ public extension Unions {
       Objects.GenerationHiitBlock.self,
       Objects.GenerationDraftHiitBlock.self,
       Objects.GenerationComplete.self,
+      Objects.GenerationPreview.self,
       Objects.GenerationFailed.self
     ]
   )
