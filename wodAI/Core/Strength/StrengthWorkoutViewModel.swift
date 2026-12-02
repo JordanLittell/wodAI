@@ -27,13 +27,10 @@ struct StrengthWorkout: Identifiable, Hashable {
         !components.isEmpty && components.allSatisfy { $0.completed != nil }
     }
 
-    func hash(into hasher: inout Hasher) {
-        hasher.combine(id)
-    }
-
-    static func == (lhs: StrengthWorkout, rhs: StrengthWorkout) -> Bool {
-        lhs.id == rhs.id
-    }
+    // Equality is synthesized (every field), not by `id`: SwiftUI compares a
+    // view's Equatable properties to decide whether to redraw it, so an
+    // id-only == hid sets streaming into a block already on screen (the coach
+    // chat's preview drew strength blocks blank).
 }
 
 struct StrengthComponent: Hashable {

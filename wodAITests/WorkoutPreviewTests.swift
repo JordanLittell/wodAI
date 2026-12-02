@@ -298,3 +298,15 @@ struct WorkoutPreviewViewModelTests {
         #expect(previews.requests.isEmpty)
     }
 }
+
+struct StreamedStrengthBlockTests {
+    // SwiftUI redraws SessionBlockView only when its block compares unequal,
+    // so a block whose sets streamed in after it appeared must differ from
+    // the empty one it replaces (the preview drew strength blocks blank).
+    @Test func aBlockWithItsSetsIsNotEqualToTheEmptyOne() {
+        let empty = StrengthWorkout(id: 0, name: "Back Squat", instructions: "Build to a heavy 5", components: [])
+        var filled = empty
+        filled.components.append(StrengthComponent(order: 0, reps: 5, weight: 225, rpe: nil, exercise: ExerciseName(name: "Back Squat")))
+        #expect(empty != filled)
+    }
+}
