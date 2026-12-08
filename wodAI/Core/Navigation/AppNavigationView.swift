@@ -13,14 +13,18 @@ struct AppNavigationView: View {
     @State private var destination: AppDestination
     @State private var showMenu: Bool
     @State private var showProfile = false
+    @StateObject private var featureFlags: FeatureFlags
     @EnvironmentObject var authManager: AuthManager
+    @Environment(\.scenePhase) private var scenePhase
 
     init(showMenu: Bool = false) {
         self._showMenu = State(initialValue: showMenu)
         #if DEBUG
         self._destination = State(initialValue: UITestMode.initialDestination ?? .workout)
+        self._featureFlags = StateObject(wrappedValue: FeatureFlags(api: UITestMode.isActive ? .off : .live))
         #else
         self._destination = State(initialValue: .workout)
+        self._featureFlags = StateObject(wrappedValue: FeatureFlags())
         #endif
     }
 
@@ -81,6 +85,12 @@ struct AppNavigationView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: showMenu)
+        .environmentObject(featureFlags)
+        // Per-athlete features, read again whenever the app comes back.
+        .task { await featureFlags.refresh() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await featureFlags.refresh() } }
+        }
     }
 
     @ViewBuilder
@@ -98,8 +108,8 @@ struct AppNavigationView: View {
             MetconFeedView()
             #endif
         case .training:
-            // The week's sessions (the weekly plan and the coach chat), off
-            // in this release (`ReleaseFeatures.training`). The old Training
+            // The week's sessions (the weekly plan and the coach chat), on
+            // for the athletes the server says (`FeatureFlags.training`). The old Training
             // page (coach memory, TrainingMemoryView) is retired.
             #if DEBUG
             if UITestMode.isActive {
@@ -130,6 +140,7 @@ struct SideMenuView: View {
     @Binding var destination: AppDestination
     @Binding var showMenu: Bool
     @EnvironmentObject var authManager: AuthManager
+    @EnvironmentObject var featureFlags: FeatureFlags
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -180,8 +191,8 @@ struct SideMenuView: View {
                     navigate(to: .skills)
                 }
 
-                // Off in this release (ReleaseFeatures).
-                if ReleaseFeatures.training {
+                // Per athlete: the server turns it on (User.features).
+                if featureFlags.training {
                     MenuRow(
                         icon: "calendar",
                         label: "Training",
