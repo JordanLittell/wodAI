@@ -11,6 +11,8 @@
 
 import SwiftUI
 
+/// Deprecated (v1 release, 2026-12): no menu entry reaches this page any more;
+/// "Training" now holds the weekly plan. Kept until coach memory gets a new home.
 struct TrainingMemoryView: View {
     @StateObject private var viewModel: TrainingMemoryViewModel
     @State private var editing: TrainingMemoryItem?

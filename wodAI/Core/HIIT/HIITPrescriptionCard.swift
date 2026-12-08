@@ -8,7 +8,8 @@
 //  between. When `swapping` is set, tapping a movement's name opens a searchable
 //  list of what it can be swapped for (MovementSwapSheet), and tapping its count
 //  or load opens LineAdjustSheet; a movement that takes a load but has none
-//  written offers "+ Load".
+//  written offers "+ Load". Without swapping, `onMovementTap` (the metcon
+//  feed) makes each name open the movement page instead.
 //
 
 import SwiftUI
@@ -21,6 +22,8 @@ struct HIITPrescriptionCard<Accessory: View>: View {
     var borderWidth: CGFloat = 1
     /// Makes each movement name a swap menu; nil shows plain names.
     var swapping: HIITLineSwapping? = nil
+    /// Makes each movement name open its movement page; ignored when `swapping` is set.
+    var onMovementTap: ((HIITLine) -> Void)? = nil
     @ViewBuilder var accessory: () -> Accessory
 
     var body: some View {
@@ -142,6 +145,23 @@ struct HIITPrescriptionCard<Accessory: View>: View {
             }
             .accessibilityLabel(line.name)
             .accessibilityHint("Swap this movement")
+        } else if let onMovementTap {
+            Button {
+                onMovementTap(line)
+            } label: {
+                HStack(spacing: 4) {
+                    Text(line.name)
+                        .font(.body)
+                        .foregroundColor(Color("PrimaryText"))
+                        .multilineTextAlignment(.leading)
+                    Image(systemName: "info.circle")
+                        .font(.caption)
+                        .foregroundColor(Color("BrandPrimary"))
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel(line.name)
+            .accessibilityHint("Show how to do this movement")
         } else {
             Text(line.name)
                 .font(.body)

@@ -13,6 +13,20 @@ import UIKit
 enum UITestMode {
     static let isActive = ProcessInfo.processInfo.arguments.contains("-uiTesting")
 
+    /// `-uiTestingDestination training` opens on that page instead of the
+    /// Workout feed, e.g. for the weekly plan's tests while it's off the menu.
+    static var initialDestination: AppDestination? {
+        guard isActive else { return nil }
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let flag = arguments.firstIndex(of: "-uiTestingDestination"),
+              arguments.indices.contains(flag + 1) else { return nil }
+        switch arguments[flag + 1] {
+        case "training": return .training
+        case "saved": return .saved
+        default: return .workout
+        }
+    }
+
     /// Signs in a stand-in athlete, so the app opens on the Workout page,
     /// and turns off animations so the tests don't wait on them.
     static func configure() {

@@ -1,3 +1,6 @@
+# The Saved page. Selects what the feed's HIITWorkoutsQuery does (lines,
+# parts, tags), so a saved metcon opens the same way and its metcon_* events
+# carry its tags.
 query SavedHiitWorkoutsQuery {
   savedHiitWorkouts {
     id
@@ -11,6 +14,15 @@ query SavedHiitWorkoutsQuery {
       constraintType
       constraintMagnitude
       timeCap
+      prescriptions {
+        ...HiitLineFields
+      }
+      parts {
+        id
+        order
+        format
+        restAfterSeconds
+      }
       timingScheme {
         version
         segments {
@@ -26,6 +38,10 @@ query SavedHiitWorkoutsQuery {
           direction
           label
         }
+      }
+      tags {
+        id
+        name
       }
     }
   }

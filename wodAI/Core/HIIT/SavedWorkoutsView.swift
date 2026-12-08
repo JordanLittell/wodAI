@@ -72,7 +72,7 @@ struct SavedWorkoutsView: View {
         .navigationTitle("Saved")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: HIITWorkoutItem.self) { workout in
-            MetconView(preloaded: workout)
+            MetconView(preloaded: workout, initiallySaved: true, analytics: MetconAnalyticsContext(source: "saved"))
         }
         .onAppear { loadSaved() }
     }
@@ -103,7 +103,12 @@ struct SavedWorkoutsView: View {
                                 constraintMagnitude: item.workout.constraintMagnitude,
                                 timeCap: item.workout.timeCap,
                                 timingScheme: item.workout.timingScheme.flatMap { WodTimerConfig(fragment: $0) },
-                                name: item.workout.name
+                                name: item.workout.name,
+                                tags: (item.workout.tags ?? []).map { HIITWorkoutTag(id: $0.id, name: $0.name) },
+                                lines: item.workout.prescriptions.map { HIITLine(fragment: $0.fragments.hiitLineFields) },
+                                parts: item.workout.parts.map {
+                                    HIITPartHeader(id: $0.id, order: $0.order, format: $0.format, restAfterSeconds: $0.restAfterSeconds)
+                                }
                             )
                         }
                         .sorted { $0.savedAt > $1.savedAt }
@@ -135,6 +140,9 @@ struct SavedHiitEntry: Identifiable {
     let timeCap: Int?
     let timingScheme: WodTimerConfig?
     let name: String?
+    var tags: [HIITWorkoutTag] = []
+    var lines: [HIITLine] = []
+    var parts: [HIITPartHeader] = []
 }
 
 struct SavedHiitCard: View {
@@ -204,8 +212,10 @@ extension SavedHiitEntry {
             constraintMagnitude: constraintMagnitude,
             timeCap: timeCap,
             timingScheme: timingScheme,
-            tags: [],
-            name: name
+            tags: tags,
+            name: name,
+            lines: lines,
+            parts: parts
         )
     }
 }

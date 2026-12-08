@@ -7,18 +7,26 @@ import WodAiAPI
 public class GetAvailableTagsQuery: GraphQLQuery {
   public static let operationName: String = "GetAvailableTagsQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "685960889e6e624bbff4055c10428632e4350fca9043bce4ac95ec3c972faef5",
+    operationIdentifier: "131d2b62b57428533e72f36ea85c49067a8347cec5e97e9044dc8688cbf078ed",
     definition: .init(
-      #"query GetAvailableTagsQuery($selectedTagIds: [Int!]) { availableTags(selectedTagIds: $selectedTagIds) { __typename id name description category count } }"#
+      #"query GetAvailableTagsQuery($selectedTagIds: [Int!], $exerciseIds: [Int!]) { availableTags(selectedTagIds: $selectedTagIds, exerciseIds: $exerciseIds) { __typename id name description category count } }"#
     ))
 
   public var selectedTagIds: GraphQLNullable<[Int]>
+  public var exerciseIds: GraphQLNullable<[Int]>
 
-  public init(selectedTagIds: GraphQLNullable<[Int]>) {
+  public init(
+    selectedTagIds: GraphQLNullable<[Int]>,
+    exerciseIds: GraphQLNullable<[Int]>
+  ) {
     self.selectedTagIds = selectedTagIds
+    self.exerciseIds = exerciseIds
   }
 
-  public var __variables: Variables? { ["selectedTagIds": selectedTagIds] }
+  public var __variables: Variables? { [
+    "selectedTagIds": selectedTagIds,
+    "exerciseIds": exerciseIds
+  ] }
 
   public struct Data: WodAiAPI.SelectionSet {
     public let __data: DataDict
@@ -26,7 +34,10 @@ public class GetAvailableTagsQuery: GraphQLQuery {
 
     public static var __parentType: any ApolloAPI.ParentType { WodAiAPI.Objects.Query }
     public static var __selections: [ApolloAPI.Selection] { [
-      .field("availableTags", [AvailableTag].self, arguments: ["selectedTagIds": .variable("selectedTagIds")]),
+      .field("availableTags", [AvailableTag].self, arguments: [
+        "selectedTagIds": .variable("selectedTagIds"),
+        "exerciseIds": .variable("exerciseIds")
+      ]),
     ] }
 
     public var availableTags: [AvailableTag] { __data["availableTags"] }

@@ -1,0 +1,20 @@
+# The profile screen: names and username, read and saved.
+query AccountProfile {
+  user {
+    id
+    firstName
+    lastName
+    username
+    email
+    signedInWithApple
+  }
+}
+
+mutation UpdateAccountProfile($input: UpdateUserInput!) {
+  updateUser(input: $input) {
+    id
+    firstName
+    lastName
+    username
+  }
+}

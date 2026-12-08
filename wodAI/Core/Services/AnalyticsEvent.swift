@@ -36,6 +36,22 @@ enum AnalyticsEvent: Equatable {
     case memoryEdited(kind: String, changedLength: Bool)
     /// The athlete took an item off Your training (a focus ends).
     case memoryRemoved(kind: String)
+    /// A metcon came on screen (the feed's current card, or a saved one opened).
+    case metconViewed(MetconEventInfo)
+    /// The athlete moved on from a feed card, after `secondsOnCard`.
+    case metconSkipped(MetconEventInfo, secondsOnCard: Int)
+    /// A metcon was bookmarked (`saved`) or un-bookmarked, once the server had it.
+    case metconSaved(MetconEventInfo, saved: Bool)
+    /// The athlete pressed Start (the get-ready countdown began).
+    case metconStarted(MetconEventInfo)
+    /// A result saved. `withScore` is false when they skipped entering one.
+    case metconCompleted(MetconEventInfo, durationSeconds: Int?, rpe: Int?, withScore: Bool)
+    /// The feed's filters changed: the new tag selection (names) and
+    /// "Has movement" picks (exercise ids).
+    case feedFilterChanged(filterTags: [String], movementIds: [Int])
+    /// The athlete excluded a movement from its movement page (or undid it).
+    case movementExcluded(exerciseId: Int, source: String)
+    case movementIncluded(exerciseId: Int, source: String)
 
     var name: String {
         switch self {
@@ -49,6 +65,14 @@ enum AnalyticsEvent: Equatable {
         case .assistantPreviewAccepted: return "assistant_preview_accepted"
         case .memoryEdited: return "memory_edited"
         case .memoryRemoved: return "memory_removed"
+        case .metconViewed: return "metcon_viewed"
+        case .metconSkipped: return "metcon_skipped"
+        case let .metconSaved(_, saved): return saved ? "metcon_saved" : "metcon_unsaved"
+        case .metconStarted: return "metcon_started"
+        case .metconCompleted: return "metcon_completed"
+        case .feedFilterChanged: return "feed_filter_changed"
+        case .movementExcluded: return "movement_excluded"
+        case .movementIncluded: return "movement_included"
         }
     }
 
@@ -81,8 +105,72 @@ enum AnalyticsEvent: Equatable {
             return ["kind": kind, "changed_length": changedLength]
         case let .memoryRemoved(kind):
             return ["kind": kind]
+        case let .metconViewed(info), let .metconStarted(info), let .metconSaved(info, _):
+            return info.properties
+        case let .metconSkipped(info, seconds):
+            return info.properties.merging(["seconds_on_card": seconds]) { $1 }
+        case let .metconCompleted(info, duration, rpe, withScore):
+            var properties = info.properties
+            properties["with_score"] = withScore
+            if let duration { properties["duration_seconds"] = duration }
+            if let rpe { properties["rpe"] = rpe }
+            return properties
+        case let .feedFilterChanged(filterTags, movementIds):
+            return ["filter_tags": filterTags, "filter_movement_ids": movementIds]
+        case let .movementExcluded(exerciseId, source), let .movementIncluded(exerciseId, source):
+            return ["exercise_id": exerciseId, "source": source]
         }
         if let flow { properties["flow"] = flow }
         return properties
+    }
+}
+
+/// Which metcon an event is about and where it was seen: the shared
+/// properties of every `metcon_*` event. Tags are the catalog's own names.
+struct MetconEventInfo: Equatable {
+    let workoutId: Int
+    let format: String?
+    let tags: [String]
+    /// "feed" or "saved".
+    let source: String
+    /// The card's place in the feed, from 0; nil outside the feed.
+    var position: Int?
+    /// The feed's filters when it was seen (tag names, "Has movement" ids);
+    /// empty outside the feed.
+    var filterTags: [String] = []
+    var filterMovementIds: [Int] = []
+
+    var properties: [String: AnyHashable] {
+        var properties: [String: AnyHashable] = [
+            "workout_id": workoutId,
+            "tags": tags,
+            "source": source,
+            "filter_tags": filterTags,
+            "filter_movement_ids": filterMovementIds,
+        ]
+        if let format { properties["format"] = format }
+        if let position { properties["feed_position"] = position }
+        return properties
+    }
+}
+
+/// Where a MetconView was opened from, for its `metcon_*` events. A metcon
+/// opened without one (a session block) sends none.
+struct MetconAnalyticsContext {
+    let source: String
+    var position: Int?
+    var filterTags: [String] = []
+    var filterMovementIds: [Int] = []
+
+    func info(for workout: HIITWorkoutItem) -> MetconEventInfo {
+        MetconEventInfo(
+            workoutId: workout.id,
+            format: workout.format,
+            tags: workout.tags.map(\.name),
+            source: source,
+            position: position,
+            filterTags: filterTags,
+            filterMovementIds: filterMovementIds
+        )
     }
 }

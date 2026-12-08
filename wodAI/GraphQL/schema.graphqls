@@ -39,7 +39,9 @@ type User {
   sub: String!
   firstName: String
   lastName: String
+  username: String
   email: String!
+  signedInWithApple: Boolean!
   isAdmin: Boolean!
   age: Int
   gender: Gender
@@ -55,6 +57,11 @@ type User {
   timezone: String
   primaryGoal: TrainingGoal
   trainingYears: Int
+  features: [Feature!]!
+}
+
+enum Feature {
+  TRAINING
 }
 
 enum TrainingGoal {
@@ -394,7 +401,7 @@ type Query {
   equipment: [Equipment!]!
   equipmentById(id: Int!): Equipment
   isUserProvisioned: Boolean!
-  hiitWorkouts(page: Int, limit: Int, tagIds: [Int!]): HIITPaginatedResponse!
+  hiitWorkouts(page: Int, limit: Int, tagIds: [Int!], exerciseIds: [Int!]): HIITPaginatedResponse!
   hiitWorkout(id: Int!): HIITWorkout
   hiitSwapOptions(pieceId: Int!): [HIITLineSwapOptions!]!
   similarHiitWorkouts(id: Int!): [HIITSimilarResult!]!
@@ -405,18 +412,21 @@ type Query {
   isSaved(workoutId: Int!): Boolean!
   hiitWorkoutLike(workoutId: Int!): Int
   movements(search: String): [HIITExercise!]!
+  movement(id: Int!): HIITExercise
   weeklyPlanStatus: WeeklyPlanJob
   skillAssessment: [SkillDomain!]!
   listExercises(search: String): [HIITExercise!]!
   tags: [Tag!]!
-  availableTags(selectedTagIds: [Int!]): [TagFacet!]!
+  availableTags(selectedTagIds: [Int!], exerciseIds: [Int!]): [TagFacet!]!
+  catalogMovements(tagIds: [Int!], exerciseIds: [Int!], search: String, limit: Int): [MovementFacet!]!
   stat(type: StatType!, startDate: DateTime!, endDate: DateTime!, timezone: String): StatResult!
   muscleReadiness: [RegionReadiness!]!
 }
 
 type Mutation {
   updateUser(input: UpdateUserInput!): User!
-  deleteUser: User!
+  deleteUser(appleAuthorizationCode: String): User!
+  setUserFeature(userId: Int!, feature: Feature!, enabled: Boolean!): User!
   generateWod(page: Int): Workout!
   generate(page: Int): Workout!
   completeWorkout(id: String!): Workout!
@@ -572,6 +582,7 @@ type WeeklyPlanComplete {
 input UpdateUserInput {
   firstName: String
   lastName: String
+  username: String
   email: String
   age: Int
   gender: Gender
@@ -921,6 +932,12 @@ type Tag {
   disabled: Boolean!
   category: String
   workoutCount: Int!
+}
+
+type MovementFacet {
+  id: Int!
+  name: String!
+  count: Int!
 }
 
 type TagFacet {

@@ -13,6 +13,7 @@ public struct UpdateUserInput: InputObject {
   public init(
     firstName: GraphQLNullable<String> = nil,
     lastName: GraphQLNullable<String> = nil,
+    username: GraphQLNullable<String> = nil,
     email: GraphQLNullable<String> = nil,
     age: GraphQLNullable<Int> = nil,
     gender: GraphQLNullable<GraphQLEnum<WodAiAPI.Gender>> = nil,
@@ -30,6 +31,7 @@ public struct UpdateUserInput: InputObject {
     __data = InputDict([
       "firstName": firstName,
       "lastName": lastName,
+      "username": username,
       "email": email,
       "age": age,
       "gender": gender,
@@ -54,6 +56,11 @@ public struct UpdateUserInput: InputObject {
   public var lastName: GraphQLNullable<String> {
     get { __data["lastName"] }
     set { __data["lastName"] = newValue }
+  }
+
+  public var username: GraphQLNullable<String> {
+    get { __data["username"] }
+    set { __data["username"] = newValue }
   }
 
   public var email: GraphQLNullable<String> {

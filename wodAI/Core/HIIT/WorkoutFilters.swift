@@ -2,8 +2,11 @@
 //  WorkoutFilters.swift
 //  wodAI
 //
-//  The filter-bar model: three single-select dimensions, each backed by an
-//  explicit allowlist of backend tag names.
+//  The filter-bar model: two single-select tag dimensions (format, duration),
+//  each backed by an explicit allowlist of backend tag names. The feed's third
+//  filter, "Has movement", isn't a tag: see MetconFeedViewModel.
+//
+//  Body (full/upper/lower) was dropped in v1: it didn't help people choose.
 //
 //  Why an allowlist rather than "every tag in this category": the backend's tag
 //  categories are shared by more than one vocabulary — `timeDomain` holds
@@ -13,7 +16,7 @@
 //
 //  Every dimension is single-select on purpose. The backend's `tagIds` filter
 //  ANDs across all supplied tags, so one value per dimension composes exactly
-//  right ("AMRAP _and_ short _and_ upper-body"). Two values from the same
+//  right ("AMRAP _and_ short"). Two values from the same
 //  dimension would AND into a near-guaranteed empty set.
 //
 //  There is deliberately no intensity dimension. Intensity is a mode of
@@ -27,7 +30,6 @@ import Foundation
 enum FilterDimension: String, CaseIterable, Identifiable, Hashable {
     case format
     case duration
-    case body
 
     var id: String { rawValue }
 
@@ -36,7 +38,6 @@ enum FilterDimension: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .format:    return "Format"
         case .duration:  return "Duration"
-        case .body:      return "Body"
         }
     }
 
@@ -44,7 +45,6 @@ enum FilterDimension: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .format:    return "square.grid.2x2"
         case .duration:  return "clock"
-        case .body:      return "figure.strengthtraining.traditional"
         }
     }
 
@@ -64,12 +64,6 @@ enum FilterDimension: String, CaseIterable, Identifiable, Hashable {
                 FilterOption(tagName: "short", label: "Under 8 min", shortLabel: "<8 min"),
                 FilterOption(tagName: "medium", label: "8–20 min"),
                 FilterOption(tagName: "long", label: "Over 20 min", shortLabel: "20+ min"),
-            ]
-        case .body:
-            return [
-                FilterOption(tagName: "full-body", label: "Full body", shortLabel: "Full"),
-                FilterOption(tagName: "upper-body", label: "Upper body", shortLabel: "Upper"),
-                FilterOption(tagName: "lower-body", label: "Lower body", shortLabel: "Lower"),
             ]
         }
     }

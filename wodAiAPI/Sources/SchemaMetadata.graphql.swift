@@ -58,6 +58,7 @@ public enum SchemaMetadata: ApolloAPI.SchemaMetadata {
     case "HeartRateSample": return WodAiAPI.Objects.HeartRateSample
     case "HeartRateSummary": return WodAiAPI.Objects.HeartRateSummary
     case "MemoryItem": return WodAiAPI.Objects.MemoryItem
+    case "MovementFacet": return WodAiAPI.Objects.MovementFacet
     case "Mutation": return WodAiAPI.Objects.Mutation
     case "Query": return WodAiAPI.Objects.Query
     case "RecoveryStatus": return WodAiAPI.Objects.RecoveryStatus

@@ -12,10 +12,6 @@ import WodAiAPI
 
 // MARK: - GenerateHiitWorkout
 
-extension GenerateHiitWorkoutMutation.Data.GenerateHiitWorkout.TimingScheme.Segment.Phase: TimingPhaseFragment {}
-extension GenerateHiitWorkoutMutation.Data.GenerateHiitWorkout.TimingScheme.Segment: TimingSegmentFragment {}
-extension GenerateHiitWorkoutMutation.Data.GenerateHiitWorkout.TimingScheme.Phase: TimingPhaseFragment {}
-extension GenerateHiitWorkoutMutation.Data.GenerateHiitWorkout.TimingScheme: TimingSchemeFragment {}
 
 // MARK: - HIITWorkouts
 

@@ -1,13 +1,26 @@
-query HIITWorkoutsQuery($page: Int, $limit: Int) {
-  hiitWorkouts(page: $page, limit: $limit) {
+# The Workout page's metcon feed: a page of the reviewed catalog, narrowed by
+# tags and "Has movement" picks (exerciseIds), all ANDed server-side. Carries what MetconView needs to show and run a
+# metcon: its lines and parts as well as the timer.
+query HIITWorkoutsQuery($page: Int, $limit: Int, $tagIds: [Int!], $exerciseIds: [Int!]) {
+  hiitWorkouts(page: $page, limit: $limit, tagIds: $tagIds, exerciseIds: $exerciseIds) {
     data {
       id
+      name
       format
       displayText
       stimulus
       constraintType
       constraintMagnitude
       timeCap
+      prescriptions {
+        ...HiitLineFields
+      }
+      parts {
+        id
+        order
+        format
+        restAfterSeconds
+      }
       timingScheme {
         version
         segments {

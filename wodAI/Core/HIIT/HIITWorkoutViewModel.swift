@@ -71,8 +71,6 @@ enum WorkoutExecutionState {
 }
 
 class HIITWorkoutViewModel: ObservableObject {
-    static let shared = HIITWorkoutViewModel()
-
     @Published var currentWorkout: HIITWorkoutItem?
     @Published var isFavorited: Bool = false
     @Published var isFavoriteLoading: Bool = false
@@ -80,8 +78,6 @@ class HIITWorkoutViewModel: ObservableObject {
     /// Current user's rating for the workout: 1 = liked, -1 = disliked, 0 = none.
     @Published var likeScore: Int = 0
     @Published var isLikeLoading: Bool = false
-    @Published var isLoading = false
-    @Published var error: Error?
     @Published var executionState: WorkoutExecutionState = .idle
 
     /// Set when a workout is finished — drives presentation of the completion
@@ -107,34 +103,20 @@ class HIITWorkoutViewModel: ObservableObject {
     /// workout's `timeCap`. `nil` means no cap (count up).
     @Published var editableTimeCap: Int?
 
-    // MARK: - Filters
-    // One selected value per dimension (Format / Duration / Intensity / Body).
-    @Published var filterSelection = FilterSelection()
-    /// Each dimension's options with live result counts, refreshed whenever the
-    /// selection changes. A dimension missing from this map has no usable
-    /// options and its dropdown is hidden.
-    @Published var filterOptions: [FilterDimension: [ResolvedFilterOption]] = [:]
-    @Published var isLoadingFilters = false
-
-    /// Backend tag name -> id, loaded once from the tag catalog. Lets
-    /// `WorkoutFilters` name its options in terms of the vocabulary instead of
-    /// hard-coding database ids in the client.
-    private var tagIdsByName: [String: Int] = [:]
-
     /// Length of the pre-workout "get ready" countdown, in seconds.
     static let getReadySeconds: TimeInterval = 10
 
     private let network = Network.shared
-    /// Completing (or discarding) a feed workout serves the next one. A workout
-    /// that is a fixed part of something else (an Assistant session block)
-    /// stays put instead.
-    private let advancesAfterCompletion: Bool
     /// Called once a result is saved on the server (Done or Skip, not
     /// Discard), so an owner such as the block pager can move on.
     private let onCompleted: (() -> Void)?
     /// Called after a swap or adjustment is saved, with the updated workout, so an owner
     /// such as the block pager shows it when the block is reopened.
     private let onWorkoutChanged: ((HIITWorkoutItem) -> Void)?
+    /// Where this metcon was opened from, for its `metcon_*` events; nil
+    /// sends none (a session block).
+    private let analytics: MetconAnalyticsContext?
+    private let track: (AnalyticsEvent) -> Void
 
     /// Set while a movement swap is being saved, and when one failed.
     @Published var isSwapping = false
@@ -164,53 +146,31 @@ class HIITWorkoutViewModel: ObservableObject {
     /// the WOD it holds. A result for that WOD is logged against the piece so
     /// the session shows it done after a reload.
     private let scheduledPiece: (pieceId: Int, workoutId: Int)?
-    private var cancellables = Set<AnyCancellable>()
     private let countdownFeedback = CountdownFeedback()
     private var lastCountdownTick: Int?
 
-    init() {
-        self.advancesAfterCompletion = true
-        self.onCompleted = nil
-        self.onWorkoutChanged = nil
-        self.scheduledPiece = nil
-        setupFilterSubscription()
-    }
-
     /// `pieceId` is the session's WorkoutHiitPiece id when the metcon is
     /// opened from a scheduled session; nil elsewhere (e.g. saved workouts).
+    /// `initiallySaved` is the bookmark shown until `isSaved` answers: true
+    /// from the Saved list, false elsewhere (the feed), so it doesn't flicker.
     init(
         preloaded: HIITWorkoutItem,
         pieceId: Int? = nil,
-        advancesAfterCompletion: Bool = true,
+        initiallySaved: Bool = false,
+        analytics: MetconAnalyticsContext? = nil,
+        track: @escaping (AnalyticsEvent) -> Void = AnalyticsService.capture,
         onCompleted: (() -> Void)? = nil,
         onWorkoutChanged: ((HIITWorkoutItem) -> Void)? = nil
     ) {
         self.currentWorkout = preloaded
-        self.advancesAfterCompletion = advancesAfterCompletion
         self.onCompleted = onCompleted
         self.onWorkoutChanged = onWorkoutChanged
+        self.analytics = analytics
+        self.track = track
         self.scheduledPiece = pieceId.map { (pieceId: $0, workoutId: preloaded.id) }
         self.editableTimeCap = preloaded.timeCap
-        self.isFavorited = true
-        setupFilterSubscription()
+        self.isFavorited = initiallySaved
         fetchLikeScore(workoutId: preloaded.id)
-    }
-
-    /// Changing any dropdown fetches a matching workout and re-counts every
-    /// dimension's options. Debounced only enough to coalesce a burst (e.g.
-    /// "Clear all" clearing several at once) into a single round of requests.
-    private func setupFilterSubscription() {
-        $filterSelection
-            .dropFirst()
-            .removeDuplicates()
-            .debounce(for: .milliseconds(250), scheduler: RunLoop.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
-                self.refreshFilterOptions()
-                guard !self.isExecuting, !self.isPaused, !self.isCountingDown else { return }
-                self.nextWorkout()
-            }
-            .store(in: &cancellables)
     }
 
     // MARK: - Computed state
@@ -268,190 +228,13 @@ class HIITWorkoutViewModel: ObservableObject {
         activeConfig.readout(atElapsed: elapsedSeconds)
     }
 
-    // MARK: - Workout loading
-
-    func loadWorkout() {
-        guard currentWorkout == nil else { return }
-        guard !isLoading else { return }
-        nextWorkout()
-    }
-
-    func nextWorkout() {
-        let skippedId = currentWorkout?.id
-        isLoading = true
-        error = nil
-
-        let selectedTagIds = filterSelection.tagIds
-        let tagIds: GraphQLNullable<[Int]> = selectedTagIds.isEmpty ? .none : .some(selectedTagIds)
-
-        let mutation = GenerateHiitWorkoutMutation(
-            skipWorkoutId: skippedId.map { .some($0) } ?? .none,
-            tagIds: tagIds
-        )
-
-        network.client.perform(mutation: mutation) { [weak self] result in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.isLoading = false
-
-                switch result {
-                case .success(let graphQLResult):
-                    if let workout = graphQLResult.data?.generateHiitWorkout {
-                        self.currentWorkout = HIITWorkoutItem(
-                            id: workout.id,
-                            format: workout.format,
-                            displayText: workout.displayText,
-                            stimulus: workout.stimulus,
-                            constraintType: workout.constraintType,
-                            constraintMagnitude: workout.constraintMagnitude,
-                            timeCap: workout.timeCap,
-                            timingScheme: workout.timingScheme.flatMap { WodTimerConfig(fragment: $0) },
-                            tags: (workout.tags ?? []).map { HIITWorkoutTag(id: $0.id, name: $0.name) }
-                        )
-                        self.editableTimeCap = workout.timeCap
-                        self.fetchIsSaved(workoutId: workout.id)
-                        self.fetchLikeScore(workoutId: workout.id)
-                    }
-                    if let errors = graphQLResult.errors {
-                        let messages = errors.compactMap { $0.message }.joined(separator: "; ")
-                        TelemetryService.captureGraphQLErrors(messages: messages, operation: "GenerateHiitWorkout")
-                        self.error = NSError(domain: "HIITWorkout", code: 0,
-                            userInfo: [NSLocalizedDescriptionKey: "Unable to generate workout. Please try again."])
-                    }
-                case .failure(let networkError):
-                    TelemetryService.captureError(networkError, tags: ["operation": "GenerateHiitWorkout"])
-                    self.error = networkError
-                }
-            }
-        }
-    }
-
-    // MARK: - Filters
-
-    /// Loads the tag catalog once, then does a first count pass. Safe to call
-    /// on every appearance — it no-ops once the catalog is in hand.
-    func loadFilterCatalog() {
-        guard tagIdsByName.isEmpty, !isLoadingFilters else { return }
-        isLoadingFilters = true
-
-        network.client.fetch(query: AllTagsQuery(), cachePolicy: .fetchIgnoringCacheCompletely) { [weak self] result in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                switch result {
-                case .success(let graphQLResult):
-                    if let tags = graphQLResult.data?.tags {
-                        // `Tag.name` is unique server-side; the uniquing closure
-                        // is only here so a duplicate can't trap.
-                        self.tagIdsByName = Dictionary(
-                            tags.map { ($0.name, $0.id) },
-                            uniquingKeysWith: { first, _ in first }
-                        )
-                    }
-                    if let errors = graphQLResult.errors {
-                        let messages = errors.compactMap { $0.message }.joined(separator: "; ")
-                        TelemetryService.captureGraphQLErrors(messages: messages, operation: "AllTags")
-                    }
-                case .failure(let networkError):
-                    TelemetryService.captureError(networkError, tags: ["operation": "AllTags"])
-                }
-                self.isLoadingFilters = false
-                self.refreshFilterOptions()
-            }
-        }
-    }
-
-    /// Select (or clear, with `nil`) one dimension's value. The Combine
-    /// subscription picks the change up and refetches.
-    func setFilter(_ dimension: FilterDimension, to option: ResolvedFilterOption?) {
-        guard filterSelection[dimension] != option else { return }
-        filterSelection[dimension] = option
-    }
-
-    func clearFilters() {
-        guard !filterSelection.isEmpty else { return }
-        filterSelection.clear()
-    }
-
-    /// Recomputes which options each dimension can currently offer.
-    ///
-    /// One request per dimension, run concurrently: each dimension is counted
-    /// against the *other* dimensions' selections only. Counting a dimension
-    /// against its own current value would report 0 for all of its siblings
-    /// (no workout is both AMRAP and EMOM) and make switching look impossible.
-    ///
-    /// Counts are fetched but never surfaced — they decide only what to *omit*.
-    /// Showing "Tabata (0)" would advertise the size of the catalog, and the app
-    /// should feel generative rather than like a finite list being enumerated.
-    func refreshFilterOptions() {
-        guard !tagIdsByName.isEmpty else { return }
-
-        let catalog = tagIdsByName
-        let contexts = FilterDimension.allCases.map { ($0, filterSelection.tagIds(excluding: $0)) }
-        let selected = filterSelection
-
-        Task { @MainActor [weak self] in
-            var resolved: [FilterDimension: [ResolvedFilterOption]] = [:]
-
-            await withTaskGroup(of: (FilterDimension, [String: Int]).self) { group in
-                for (dimension, context) in contexts {
-                    group.addTask { (dimension, await Self.fetchTagCounts(selectedTagIds: context)) }
-                }
-                for await (dimension, counts) in group {
-                    // Two reasons to drop an option: the catalog doesn't carry
-                    // the tag yet, or it would yield nothing. Either way the
-                    // user never sees a choice that leads to an empty feed.
-                    //
-                    // The exception is the dimension's own current selection,
-                    // which is kept even at zero — dropping it would erase the
-                    // active chip's label out from under the user mid-refresh.
-                    let activeTagName = selected[dimension]?.option.tagName
-                    let options: [ResolvedFilterOption] = dimension.options.compactMap { option in
-                        guard let tagId = catalog[option.tagName] else { return nil }
-                        let yields = (counts[option.tagName] ?? 0) > 0
-                        guard yields || option.tagName == activeTagName else { return nil }
-                        return ResolvedFilterOption(option: option, tagId: tagId)
-                    }
-                    if !options.isEmpty { resolved[dimension] = options }
-                }
-            }
-
-            self?.filterOptions = resolved
-        }
-    }
-
-    /// Tag name -> workouts it would yield on top of `selectedTagIds`.
-    /// `availableTags` omits any tag that would strand the user on an empty
-    /// feed, so a name absent from the result means a count of zero.
-    private static func fetchTagCounts(selectedTagIds: [Int]) async -> [String: Int] {
-        let argument: GraphQLNullable<[Int]> = selectedTagIds.isEmpty ? .none : .some(selectedTagIds)
-
-        return await withCheckedContinuation { continuation in
-            Network.shared.client.fetch(
-                query: GetAvailableTagsQuery(selectedTagIds: argument),
-                cachePolicy: .fetchIgnoringCacheCompletely
-            ) { result in
-                switch result {
-                case .success(let graphQLResult):
-                    if let errors = graphQLResult.errors, !errors.isEmpty {
-                        let messages = errors.compactMap { $0.message }.joined(separator: "; ")
-                        TelemetryService.captureGraphQLErrors(messages: messages, operation: "GetAvailableTags")
-                    }
-                    let tags = graphQLResult.data?.availableTags ?? []
-                    continuation.resume(returning: Dictionary(
-                        tags.map { ($0.name, $0.count) },
-                        uniquingKeysWith: { first, _ in first }
-                    ))
-                case .failure(let networkError):
-                    TelemetryService.captureError(networkError, tags: ["operation": "GetAvailableTags"])
-                    continuation.resume(returning: [:])
-                }
-            }
-        }
-    }
-
     // MARK: - Save
 
     func fetchIsSaved(workoutId: Int) {
+        #if DEBUG
+        // The live API rejects the stand-in token, which signs the app out.
+        if UITestMode.isActive { return }
+        #endif
         network.client.fetch(
             query: IsSavedQuery(workoutId: workoutId),
             cachePolicy: .fetchIgnoringCacheCompletely
@@ -471,26 +254,51 @@ class HIITWorkoutViewModel: ObservableObject {
         isFavorited = newValue
         isFavoriteLoading = true
 
-        if newValue {
-            network.client.perform(mutation: SaveHiitWorkoutMutation(id: id)) { [weak self] result in
-                Task { @MainActor [weak self] in
-                    self?.isFavoriteLoading = false
-                    if case .failure = result { self?.isFavorited = !newValue }
-                }
-            }
-        } else {
-            network.client.perform(mutation: UnsaveHiitWorkoutMutation(id: id)) { [weak self] result in
-                Task { @MainActor [weak self] in
-                    self?.isFavoriteLoading = false
-                    if case .failure = result { self?.isFavorited = !newValue }
-                }
+        let finish: (Bool) -> Void = { [weak self] succeeded in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isFavoriteLoading = false
+                guard succeeded else { self.isFavorited = !newValue; return }
+                self.trackMetcon { .metconSaved($0, saved: newValue) }
             }
         }
+        if newValue {
+            network.client.perform(mutation: SaveHiitWorkoutMutation(id: id)) { result in
+                if case .success(let r) = result, r.errors?.isEmpty ?? true { finish(true) } else { finish(false) }
+            }
+        } else {
+            network.client.perform(mutation: UnsaveHiitWorkoutMutation(id: id)) { result in
+                if case .success(let r) = result, r.errors?.isEmpty ?? true { finish(true) } else { finish(false) }
+            }
+        }
+    }
+
+    // MARK: - Analytics
+
+    /// Sends a `metcon_*` event about the current workout, if this metcon
+    /// was opened somewhere that tracks them.
+    private var didTrackView = false
+
+    /// `metcon_viewed`, once per view model (MetconView's onAppear runs again
+    /// when the timer cover closes).
+    func trackViewedOnce() {
+        guard !didTrackView else { return }
+        didTrackView = true
+        trackMetcon { .metconViewed($0) }
+    }
+
+    private func trackMetcon(_ event: (MetconEventInfo) -> AnalyticsEvent) {
+        guard let analytics, let workout = currentWorkout else { return }
+        track(event(analytics.info(for: workout)))
     }
 
     // MARK: - Like / Dislike
 
     func fetchLikeScore(workoutId: Int) {
+        #if DEBUG
+        // The live API rejects the stand-in token, which signs the app out.
+        if UITestMode.isActive { return }
+        #endif
         network.client.fetch(
             query: HiitWorkoutLikeQuery(workoutId: workoutId),
             cachePolicy: .fetchIgnoringCacheCompletely
@@ -542,6 +350,7 @@ class HIITWorkoutViewModel: ObservableObject {
     // MARK: - Execution control
 
     func startExecution() {
+        trackMetcon { .metconStarted($0) }
         setScreenAwake(true)
         // Give the remembered device the countdown to reconnect.
         Task { @MainActor in SensorManager.shared.prepareForWorkout() }
@@ -709,6 +518,10 @@ class HIITWorkoutViewModel: ObservableObject {
                 return
             }
             TelemetryService.captureMessage("workout.hiit_completed")
+            let withScore = draft.durationSeconds != nil || draft.roundsCompleted != nil || draft.repsCompleted != nil
+            trackMetcon {
+                .metconCompleted($0, durationSeconds: draft.durationSeconds, rpe: draft.perceivedEffort, withScore: withScore)
+            }
             saveToHealth(completionId: result.data?.completeHiitWorkout.id, pieceId: pieceId, title: draft.workout.title)
         } catch {
             print("⚠️ Failed to complete workout: \(error)")
@@ -721,7 +534,6 @@ class HIITWorkoutViewModel: ObservableObject {
         completionDraft = nil
         clearCompletionHeartRate()
         onCompleted?()
-        if advancesAfterCompletion { nextWorkout() }
     }
 
     // MARK: - Movement swap
@@ -907,7 +719,6 @@ class HIITWorkoutViewModel: ObservableObject {
         completionError = nil
         completionDraft = nil
         clearCompletionHeartRate()
-        if advancesAfterCompletion { nextWorkout() }
     }
 
     // MARK: - Heart rate
@@ -1002,8 +813,7 @@ class HIITWorkoutViewModel: ObservableObject {
     // MARK: - Preview factory
 
     static func preview() -> HIITWorkoutViewModel {
-        let vm = HIITWorkoutViewModel()
-        vm.currentWorkout = HIITWorkoutItem(
+        HIITWorkoutViewModel(preloaded: HIITWorkoutItem(
             id: 1,
             format: "For Time",
             displayText: "3 Rounds for Time:\n10 Burpee Box Jump-Overs (24/20\")\n15 Kettlebell Swings (53/35 lb)\n20 Wall Balls (20/14 lb)\n\nRest 90s between rounds",
@@ -1016,19 +826,6 @@ class HIITWorkoutViewModel: ObservableObject {
                 HIITWorkoutTag(id: 1, name: "Strength"),
                 HIITWorkoutTag(id: 2, name: "Cardio")
             ]
-        )
-        // Seed the filter bar straight from the shipping vocabulary so previews
-        // exercise the real labels — and therefore the real chip widths — rather
-        // than a copy that can drift. Tag ids are arbitrary; nothing resolves
-        // them without a backend.
-        var nextTagId = 100
-        vm.filterOptions = Dictionary(uniqueKeysWithValues: FilterDimension.allCases.map { dimension in
-            let options = dimension.options.map { option -> ResolvedFilterOption in
-                nextTagId += 1
-                return ResolvedFilterOption(option: option, tagId: nextTagId)
-            }
-            return (dimension, options)
-        })
-        return vm
+        ))
     }
 }

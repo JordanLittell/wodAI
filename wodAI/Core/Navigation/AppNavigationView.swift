@@ -10,12 +10,18 @@ enum AppDestination {
 }
 
 struct AppNavigationView: View {
-    @State private var destination: AppDestination = .workout
+    @State private var destination: AppDestination
     @State private var showMenu: Bool
+    @State private var showProfile = false
     @EnvironmentObject var authManager: AuthManager
 
     init(showMenu: Bool = false) {
         self._showMenu = State(initialValue: showMenu)
+        #if DEBUG
+        self._destination = State(initialValue: UITestMode.initialDestination ?? .workout)
+        #else
+        self._destination = State(initialValue: .workout)
+        #endif
     }
 
     var body: some View {
@@ -34,7 +40,29 @@ struct AppNavigationView: View {
                                     .foregroundColor(Color("PrimaryText"))
                             }
                         }
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            Button {
+                                showProfile = true
+                            } label: {
+                                Image(systemName: "person.crop.circle")
+                                    .font(.title3)
+                                    .foregroundColor(Color("PrimaryText"))
+                            }
+                            .accessibilityLabel("Profile")
+                            .accessibilityIdentifier("profileButton")
+                        }
                     }
+            }
+            .sheet(isPresented: $showProfile) {
+                #if DEBUG
+                if UITestMode.isActive {
+                    AccountProfileView(viewModel: AccountProfileViewModel(api: .preview))
+                } else {
+                    AccountProfileView()
+                }
+                #else
+                AccountProfileView()
+                #endif
             }
 
             if showMenu {
@@ -59,8 +87,20 @@ struct AppNavigationView: View {
     private var contentView: some View {
         switch destination {
         case .workout:
-            // The week's sessions. Metcons open only from a session block
-            // (or a saved workout), never from the menu.
+            // The curated metcon feed, one at a time.
+            #if DEBUG
+            if UITestMode.isActive {
+                MetconFeedView(viewModel: MetconFeedViewModel(api: .fixtures, track: { _ in }))
+            } else {
+                MetconFeedView()
+            }
+            #else
+            MetconFeedView()
+            #endif
+        case .training:
+            // The week's sessions (the weekly plan and the coach chat), off
+            // in this release (`ReleaseFeatures.training`). The old Training
+            // page (coach memory, TrainingMemoryView) is retired.
             #if DEBUG
             if UITestMode.isActive {
                 AssistantView(viewModel: .uiTesting(), makeChat: AssistantChatViewModel.uiTesting)
@@ -69,18 +109,6 @@ struct AppNavigationView: View {
             }
             #else
             AssistantView()
-            #endif
-        case .training:
-            // Your training: what the coach keeps to. Its own page, so the
-            // Workout page stays about the week.
-            #if DEBUG
-            if UITestMode.isActive {
-                TrainingMemoryView(viewModel: TrainingMemoryViewModel(api: .preview(.sample), track: { _ in }))
-            } else {
-                TrainingMemoryView()
-            }
-            #else
-            TrainingMemoryView()
             #endif
         case .saved:
             SavedWorkoutsView()
@@ -129,27 +157,11 @@ struct SideMenuView: View {
                 }
 
                 MenuRow(
-                    icon: "target",
-                    label: "Training",
-                    isSelected: destination == .training
-                ) {
-                    navigate(to: .training)
-                }
-
-                MenuRow(
                     icon: "bookmark.fill",
                     label: "Saved",
                     isSelected: destination == .saved
                 ) {
                     navigate(to: .saved)
-                }
-
-                MenuRow(
-                    icon: "chart.bar.fill",
-                    label: "Activity",
-                    isSelected: destination == .activity
-                ) {
-                    navigate(to: .activity)
                 }
 
                 MenuRow(
@@ -168,20 +180,45 @@ struct SideMenuView: View {
                     navigate(to: .skills)
                 }
 
-                MenuRow(
-                    icon: "applewatch.radiowaves.left.and.right",
-                    label: "Devices",
-                    isSelected: destination == .devices
-                ) {
-                    navigate(to: .devices)
+                // Off in this release (ReleaseFeatures).
+                if ReleaseFeatures.training {
+                    MenuRow(
+                        icon: "calendar",
+                        label: "Training",
+                        isSelected: destination == .training
+                    ) {
+                        navigate(to: .training)
+                    }
                 }
 
-                MenuRow(
-                    icon: "link",
-                    label: "Connect",
-                    isSelected: destination == .connect
-                ) {
-                    navigate(to: .connect)
+                if ReleaseFeatures.activity {
+                    MenuRow(
+                        icon: "chart.bar.fill",
+                        label: "Activity",
+                        isSelected: destination == .activity
+                    ) {
+                        navigate(to: .activity)
+                    }
+                }
+
+                if ReleaseFeatures.devices {
+                    MenuRow(
+                        icon: "applewatch.radiowaves.left.and.right",
+                        label: "Devices",
+                        isSelected: destination == .devices
+                    ) {
+                        navigate(to: .devices)
+                    }
+                }
+
+                if ReleaseFeatures.connect {
+                    MenuRow(
+                        icon: "link",
+                        label: "Connect",
+                        isSelected: destination == .connect
+                    ) {
+                        navigate(to: .connect)
+                    }
                 }
             }
             .padding(.top, 16)
