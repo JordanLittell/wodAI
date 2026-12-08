@@ -10,7 +10,12 @@
 //  count from the first page, then visits every page in a shuffled order and
 //  shuffles each page's workouts. No workout comes twice in one pass; once
 //  every page is used the feed ends and offers to start over. Changing a
-//  filter starts a new pass.
+//  filter starts a new pass. One page loads at a time; anyone who needs the
+//  next page while it's loading waits for that load. A page that fails to
+//  load stops the feed with the error (Try again starts over) rather than
+//  being retried in a loop. Excluding a movement shifts the server's page
+//  numbers, so the feed re-reads the page count and queues every page again;
+//  workouts already loaded are skipped by id.
 //
 //  Filters: format and duration (tags, single-select; WorkoutFilters.swift)
 //  and "Has movement": any number of movements, each one the workouts must
@@ -120,8 +125,12 @@ final class MetconFeedViewModel: ObservableObject {
     /// A page fetched before its turn (the first, which tells the count).
     private var stashed: [Int: [HIITWorkoutItem]] = [:]
     private var seenIds = Set<Int>()
-    private var isLoadingPage = false
-    /// Bumped by every new pass, so a page arriving for an old one is dropped.
+    /// The page being loaded, if any; it finishes with its error, or nil.
+    private var pageLoad: Task<Error?, Never>?
+    /// A `next()` is waiting on a page; further taps are ignored until it's done.
+    private var isAdvancing = false
+    /// Bumped by every new pass, and when an exclusion renumbers the pages,
+    /// so a page requested under the old numbering is dropped.
     private var pass = 0
     private var tagIdsByName: [String: Int] = [:]
     private var cardShownAt: Date?
@@ -160,7 +169,8 @@ final class MetconFeedViewModel: ObservableObject {
         seenIds = []
         stashed = [:]
         pagesLeft = []
-        isLoadingPage = false
+        pageLoad = nil
+        isAdvancing = false
         cardShownAt = nil
         phase = .loading
 
@@ -173,13 +183,13 @@ final class MetconFeedViewModel: ObservableObject {
             }
             stashed[1] = first.items
             pagesLeft = shuffle(Array(1...first.totalPages))
-            await loadNextPage()
-            guard thisPass == pass else { return }
             // A shuffled page can come back empty if the catalog shrank
-            // between calls; keep going until something shows or pages run out.
+            // between calls; keep going until something shows or pages run
+            // out. A failed page stops here: Try again starts over.
             while items.isEmpty, !pagesLeft.isEmpty {
-                await loadNextPage()
+                let error = await loadNextPage()
                 guard thisPass == pass else { return }
+                if let error { throw error }
             }
             if items.isEmpty {
                 phase = .empty
@@ -193,28 +203,36 @@ final class MetconFeedViewModel: ObservableObject {
         }
     }
 
-    private func loadNextPage() async {
-        guard !isLoadingPage, !pagesLeft.isEmpty else { return }
-        isLoadingPage = true
+    /// Loads the next page of the queue, or waits for the one already loading.
+    /// Returns the error if that page failed; it goes back on the queue, and
+    /// the caller decides whether to stop. Callers check `pass` afterwards.
+    @discardableResult
+    private func loadNextPage() async -> Error? {
+        if let pageLoad { return await pageLoad.value }
+        guard !pagesLeft.isEmpty else { return nil }
         let thisPass = pass
         let page = pagesLeft.removeFirst()
-        defer { if thisPass == pass { isLoadingPage = false } }
-
-        let pageItems: [HIITWorkoutItem]
-        if let cached = stashed.removeValue(forKey: page) {
-            pageItems = cached
-        } else {
-            do {
-                pageItems = try await api.loadPage(page, Self.pageSize, filter).items
-            } catch {
-                // Put it back for the next try; the cards already loaded stay.
-                if thisPass == pass { pagesLeft.insert(page, at: 0) }
-                return
+        let load = Task { () -> Error? in
+            defer { if thisPass == self.pass { self.pageLoad = nil } }
+            let pageItems: [HIITWorkoutItem]
+            if let cached = self.stashed.removeValue(forKey: page) {
+                pageItems = cached
+            } else {
+                do {
+                    pageItems = try await self.api.loadPage(page, Self.pageSize, self.filter).items
+                } catch {
+                    // Back on the queue for a retry; the cards already loaded stay.
+                    if thisPass == self.pass { self.pagesLeft.insert(page, at: 0) }
+                    return error
+                }
             }
+            guard thisPass == self.pass else { return nil }
+            let fresh = self.shuffleItems(pageItems).filter { self.seenIds.insert($0.id).inserted }
+            self.items.append(contentsOf: fresh)
+            return nil
         }
-        guard thisPass == pass else { return }
-        let fresh = shuffleItems(pageItems).filter { seenIds.insert($0.id).inserted }
-        items.append(contentsOf: fresh)
+        pageLoad = load
+        return await load.value
     }
 
     // MARK: - Moving through the feed
@@ -222,14 +240,27 @@ final class MetconFeedViewModel: ObservableObject {
     func next() async {
         switch phase {
         case .showing:
-            guard current != nil else { return }
-            if index + 1 >= items.count { await loadNextPage() }
+            guard current != nil, !isAdvancing else { return }
+            if index + 1 >= items.count {
+                // Wait for the next page, the one already loading included,
+                // so the feed never ends while cards are on their way.
+                let thisPass = pass
+                isAdvancing = true
+                let error = await loadNextPage()
+                // A new pass (filters, an exclusion) resets isAdvancing itself
+                // and must not be advanced by this older tap.
+                guard thisPass == pass else { return }
+                isAdvancing = false
+                guard phase == .showing else { return }
+                // Offline: stay on this card; the next tap tries again.
+                if error != nil, index + 1 >= items.count { return }
+            }
             if index + 1 < items.count {
                 trackSkip()
                 index += 1
                 cardDidAppear()
                 await prefetchIfNeeded()
-            } else if pagesLeft.isEmpty {
+            } else if pagesLeft.isEmpty, pageLoad == nil {
                 trackSkip()
                 phase = .finished
                 cardShownAt = nil
@@ -320,6 +351,13 @@ final class MetconFeedViewModel: ObservableObject {
             return
         }
 
+        // Still opening: start over, so every page is read without it.
+        if phase == .loading {
+            await restart()
+            await refreshFilterOptions()
+            return
+        }
+
         let contains = { (workout: HIITWorkoutItem) in workout.lines.contains { $0.exerciseId == exerciseId } }
         let keptBefore = items.prefix(index).filter { !contains($0) }.count
         items.removeAll(where: contains)
@@ -327,12 +365,20 @@ final class MetconFeedViewModel: ObservableObject {
         guard phase == .showing else { return }
         index = keptBefore
 
+        let thisPass = await renumberPages()
+        var failure: Error?
         while index >= items.count, !pagesLeft.isEmpty {
-            await loadNextPage()
+            failure = await loadNextPage()
+            guard thisPass == pass else { return }
+            if failure != nil { break }
         }
         if index < items.count {
             cardDidAppear()
             await prefetchIfNeeded()
+        } else if let failure {
+            // Out of loaded cards and the next page won't come: say so.
+            phase = .failed(Self.message(for: failure))
+            cardShownAt = nil
         } else if items.isEmpty {
             phase = .empty
             cardShownAt = nil
@@ -341,6 +387,34 @@ final class MetconFeedViewModel: ObservableObject {
             cardShownAt = nil
         }
         await refreshFilterOptions()
+    }
+
+    /// After an exclusion the server's pages leave its workouts out, so its
+    /// page numbers shift and workouts move onto pages already used. Re-read
+    /// the page count and queue every page again; workouts already loaded
+    /// are skipped by id. If page 1 can't be read, the old queue stays (some
+    /// workouts may be missed this pass, but the feed goes on). Returns the
+    /// pass the new queue belongs to.
+    private func renumberPages() async -> Int {
+        pass += 1
+        let thisPass = pass
+        let oldQueue = pagesLeft
+        let oldStash = stashed
+        pageLoad = nil
+        isAdvancing = false
+        pagesLeft = []
+        stashed = [:]
+        do {
+            let first = try await api.loadPage(1, Self.pageSize, filter)
+            guard thisPass == pass else { return thisPass }
+            stashed[1] = first.items
+            pagesLeft = first.totalPages > 0 ? shuffle(Array(1...first.totalPages)) : []
+        } catch {
+            guard thisPass == pass else { return thisPass }
+            pagesLeft = oldQueue
+            stashed = oldStash
+        }
+        return thisPass
     }
 
     /// Lifts the exclusion just made. The cards it removed stay gone until

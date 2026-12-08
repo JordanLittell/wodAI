@@ -70,6 +70,41 @@ private final class FakeCatalog {
     }
 }
 
+/// Holds one page's response until `open()`, so a test can act while it's loading.
+@MainActor
+private final class PageGate {
+    let page: Int
+    private(set) var waiting = false
+    private var release: CheckedContinuation<Void, Never>?
+    private var used = false
+
+    init(page: Int) { self.page = page }
+
+    func api(_ base: MetconFeedAPI) -> MetconFeedAPI {
+        var api = base
+        api.loadPage = { [unowned self] page, limit, filter in
+            if page == self.page, !self.used {
+                self.used = true
+                self.waiting = true
+                await withCheckedContinuation { self.release = $0 }
+            }
+            return try await base.loadPage(page, limit, filter)
+        }
+        return api
+    }
+
+    func open() {
+        release?.resume()
+        release = nil
+    }
+}
+
+/// Lets other main-actor tasks run until `condition` holds.
+@MainActor
+private func settle(until condition: () -> Bool) async {
+    for _ in 0..<1000 where !condition() { await Task.yield() }
+}
+
 @MainActor
 struct MetconFeedTests {
     /// Pages in a fixed order and no shuffling within a page, so tests read plainly.
@@ -274,6 +309,92 @@ struct MetconFeedTests {
         catalog.failPages = []
         await model.restart()
         #expect(model.phase == .showing)
+    }
+
+    @Test func aFailedShuffledPageStopsInsteadOfRetrying() async {
+        let catalog = FakeCatalog(count: 60)
+        catalog.failPages = [3]
+        let model = feed(catalog, pageOrder: [3, 1, 2])
+        await model.start()
+        #expect(model.phase == .failed("down"))
+        #expect(catalog.pageCalls.map(\.page) == [1, 3])
+        catalog.failPages = []
+        await model.restart()
+        #expect(model.phase == .showing)
+        #expect(model.current?.id == 51)
+    }
+
+    @Test func nextWaitsForThePageAlreadyLoading() async {
+        let catalog = FakeCatalog(count: 4, pageSize: 2)
+        let gate = PageGate(page: 2)
+        let model = MetconFeedViewModel(api: gate.api(catalog.api), track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        // Moving to the page's last card prefetches page 2, which hangs.
+        let first = Task { await model.next() }
+        await settle { gate.waiting }
+        #expect(model.current?.id == 2)
+        // Next on the last loaded card, while page 2 is still on its way.
+        let second = Task { await model.next() }
+        await settle { false }
+        #expect(model.phase == .showing)
+        gate.open()
+        await first.value
+        await second.value
+        #expect(model.phase == .showing)
+        #expect(model.current?.id == 3)
+    }
+
+    @Test func aTapFromBeforeAFilterChangeDoesNotAdvanceTheNewFeed() async {
+        let catalog = FakeCatalog(count: 4, pageSize: 2)
+        let gate = PageGate(page: 2)
+        let model = MetconFeedViewModel(api: gate.api(catalog.api), track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        // Moving to id 2 prefetches page 2, which hangs.
+        let first = Task { await model.next() }
+        await settle { gate.waiting }
+        let late = Task { await model.next() }
+        await settle { false }
+        let amrap = ResolvedFilterOption(option: FilterOption(tagName: "amrap", label: "AMRAP"), tagId: 2)
+        await model.setFilter(.format, to: amrap)
+        #expect(model.index == 0)
+        gate.open()
+        await first.value
+        await late.value
+        #expect(model.index == 0)
+        #expect(model.current?.id == 2)
+    }
+
+    @Test func excludingRenumbersThePagesSoNothingIsSkipped() async {
+        // Page 1 is 1-4. Excluding Thrusters (every even workout) moves 5 and 7
+        // onto the server's page 1, which the feed already used.
+        let catalog = FakeCatalog(count: 8, pageSize: 4)
+        let model = feed(catalog)
+        await model.start()
+        try? await model.setMovementExcluded(200, true)
+        await model.movementExcluded(200, name: "Thrusters")
+        var seen = [model.current!.id]
+        while model.phase == .showing {
+            await model.next()
+            if let id = model.current?.id { seen.append(id) }
+        }
+        #expect(model.phase == .finished)
+        #expect(seen == [1, 3, 5, 7])
+    }
+
+    @Test func excludingWithNoConnectionStopsInsteadOfRetrying() async {
+        let catalog = FakeCatalog(count: 8, pageSize: 4)
+        catalog.failPages = [2]
+        let model = feed(catalog)
+        await model.start()
+        // Page 2's prefetches fail quietly; page 1's cards still show.
+        for _ in 0..<3 { await model.next() }
+        #expect(model.current?.id == 4)
+        catalog.failPages = [1, 2]
+        let calls = catalog.pageCalls.count
+        await model.movementExcluded(200, name: "Thrusters")
+        // 1 and 3 stay behind the current card; nothing after it can load.
+        #expect(model.phase == .failed("down"))
+        #expect(catalog.pageCalls.count - calls == 2)
     }
 
     @Test func filterOptionsLeaveOutTagsTheCatalogLacksOrThatYieldNothing() async {
