@@ -3,7 +3,8 @@
 //  wodAI
 //
 //  The profile sheet (the person button, top right): first and last name,
-//  username, and Delete Account (App Store guideline 5.1.1(v)). The server
+//  username, the weight unit loads read in (lb/kg, kept on the phone), and
+//  Delete Account (App Store guideline 5.1.1(v)). The server
 //  normalizes and checks the username (lowercase, 3-20 of a-z 0-9 _ .,
 //  unique); the app checks the same rule first so most mistakes never leave
 //  the phone. Deleting signs out once the server confirms. A Sign in with
@@ -199,6 +200,9 @@ struct AccountProfileView: View {
         self.init(viewModel: AccountProfileViewModel())
     }
 
+    /// Kept on the phone, not the account; read wherever loads are shown.
+    @AppStorage(WeightUnit.storageKey) private var weightUnit: WeightUnit = .lb
+
     init(viewModel: @autoclosure @escaping () -> AccountProfileViewModel) {
         self._viewModel = StateObject(wrappedValue: viewModel())
     }
@@ -235,6 +239,20 @@ struct AccountProfileView: View {
                         Text(viewModel.draft.email)
                             .foregroundColor(Color("SecondaryText"))
                     }
+                }
+
+                Section {
+                    Picker("Weights in", selection: $weightUnit) {
+                        ForEach(WeightUnit.allCases) { unit in
+                            Text(unit.title).tag(unit)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("weightUnitPicker")
+                } header: {
+                    Text("Weights in")
+                } footer: {
+                    Text("Loads written in the other unit are converted and rounded down.")
                 }
 
                 if let error = viewModel.errorMessage {

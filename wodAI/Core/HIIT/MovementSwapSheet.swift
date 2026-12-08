@@ -27,6 +27,7 @@ struct MovementSwapSheet: View {
     let onPick: (SwapCandidate) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(WeightUnit.storageKey) private var weightUnit: WeightUnit = .lb
     @State private var movements: [SwapCandidate] = []
     @State private var search = ""
     @State private var isLoading = true
@@ -93,7 +94,7 @@ struct MovementSwapSheet: View {
             onPickSuggestion(option)
             dismiss()
         } label: {
-            Text(option.label)
+            Text(option.label(in: weightUnit))
                 .foregroundColor(Color("PrimaryText"))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())

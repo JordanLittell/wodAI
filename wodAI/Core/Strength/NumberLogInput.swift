@@ -16,7 +16,35 @@ enum WeightUnit: String, CaseIterable, Identifiable {
 
     static let poundsPerKilogram = 2.20462
 
+    /// The athlete's choice, in UserDefaults: read it with
+    /// `@AppStorage(WeightUnit.storageKey) var unit: WeightUnit = .lb`. The
+    /// `.lb` there is never used: `registerDefault()` gives the key a default
+    /// at launch, from the phone's region until the athlete picks one
+    /// (onboarding's About you, or the profile).
+    static let storageKey = "weightUnit"
+
+    /// The phone's region: kg where it measures in metric, lb in the US and UK.
+    static var localeDefault: WeightUnit {
+        Locale.current.measurementSystem == .metric ? .kg : .lb
+    }
+
+    /// The athlete's unit, for code that can't hold an @AppStorage.
+    static var preferred: WeightUnit {
+        UserDefaults.standard.string(forKey: storageKey).flatMap(WeightUnit.init(rawValue:)) ?? localeDefault
+    }
+
+    /// Called once at launch. UI tests always start in lb.
+    static func registerDefault(uiTesting: Bool = false) {
+        UserDefaults.standard.register(defaults: [storageKey: (uiTesting ? .lb : localeDefault).rawValue])
+    }
+
     var id: String { rawValue }
+
+    /// "lb", "kg": how a picker labels it.
+    var title: String { rawValue }
+
+    /// Kilograms in one of this unit.
+    var kilograms: Double { self == .kg ? 1 : 1 / Self.poundsPerKilogram }
 
     /// Spoken form for VoiceOver.
     var spokenName: String { self == .lb ? "pounds" : "kilograms" }

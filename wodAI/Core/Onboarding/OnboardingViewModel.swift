@@ -158,7 +158,21 @@ final class OnboardingViewModel: ObservableObject {
     @Published var age = ""
     @Published var heightFeet = ""
     @Published var heightInches = ""
+    /// Body weight as typed, in `weightUnit`.
     @Published var bodyWeight = ""
+    /// The athlete's weight unit, asked on About you: it's what body weight is
+    /// typed in, and how every load in the app reads (WeightUnit.storageKey).
+    /// Saved on the phone as soon as it's picked; a typed body weight is
+    /// converted to the new unit.
+    @Published var weightUnit: WeightUnit = .preferred {
+        didSet {
+            guard weightUnit != oldValue else { return }
+            UserDefaults.standard.set(weightUnit.rawValue, forKey: WeightUnit.storageKey)
+            if let typed = Double(bodyWeight) {
+                bodyWeight = String(Int(weightUnit.fromPounds(oldValue.toPounds(typed)).rounded()))
+            }
+        }
+    }
     @Published private(set) var health: OnboardingHealthState = .pitch
     /// The level picked on the Health step's card, starting at the suggestion.
     @Published var healthLevel: OnboardingLevel = .beginner
@@ -380,7 +394,7 @@ final class OnboardingViewModel: ObservableObject {
             heightInches = String(inches % 12)
         }
         if bodyWeight.isEmpty, let pounds = snapshot.weightPounds.map({ Int($0.rounded()) }), (50...600).contains(pounds) {
-            bodyWeight = String(pounds)
+            bodyWeight = String(Int(weightUnit.fromPounds(Double(pounds)).rounded()))
         }
     }
 
@@ -501,7 +515,12 @@ final class OnboardingViewModel: ObservableObject {
     // MARK: - About you
 
     private var ageValue: Int? { Int(age).flatMap { (13...100).contains($0) ? $0 : nil } }
-    private var weightValue: Int? { Int(bodyWeight).flatMap { (50...600).contains($0) ? $0 : nil } }
+    /// Body weight in pounds, as the server keeps it.
+    private var weightValue: Int? {
+        Int(bodyWeight)
+            .map { Int(weightUnit.toPounds(Double($0)).rounded()) }
+            .flatMap { (50...600).contains($0) ? $0 : nil }
+    }
     private var heightValue: Int? {
         guard let feet = Int(heightFeet), (3...8).contains(feet) else { return nil }
         let inches = heightInches.isEmpty ? 0 : (Int(heightInches) ?? -1)

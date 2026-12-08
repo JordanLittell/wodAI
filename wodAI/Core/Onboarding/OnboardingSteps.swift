@@ -316,7 +316,7 @@ struct AboutYouStep: View {
     @ObservedObject var viewModel: OnboardingViewModel
 
     var body: some View {
-        OnboardingPage(title: "A little about you", subtitle: "Optional. Helps us estimate calories and heart-rate zones.") {
+        OnboardingPage(title: "A little about you", subtitle: "Optional. Helps us estimate calories and heart-rate zones. Pick lb or kg for every weight in the app.") {
             WrappingLayout(spacing: 8) {
                 ForEach(OnboardingSex.allCases, id: \.self) { option in
                     OnboardingChip(title: option.title, isSelected: viewModel.sex == option) {
@@ -330,7 +330,19 @@ struct AboutYouStep: View {
                     OnboardingNumberField(label: "Height", text: $viewModel.heightFeet, unit: "ft")
                     OnboardingNumberField(label: "", text: $viewModel.heightInches, unit: "in")
                 }
-                OnboardingNumberField(label: "Weight", text: $viewModel.bodyWeight, unit: "lb")
+                OnboardingNumberField(label: "Weight", text: $viewModel.bodyWeight, unit: viewModel.weightUnit.title)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Weights in")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(Color("SecondaryText"))
+                Picker("Weights in", selection: $viewModel.weightUnit) {
+                    ForEach(WeightUnit.allCases) { unit in
+                        Text(unit.title).tag(unit)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityIdentifier("onboardingWeightUnit")
             }
         } footer: {
             OnboardingErrorText(message: viewModel.errorMessage)

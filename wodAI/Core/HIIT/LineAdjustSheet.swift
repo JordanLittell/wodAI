@@ -6,6 +6,9 @@
 //  unit, typed or stepped (+/-), saved with adjustHiitLine. Units never change
 //  here (a swap converts them); a load added where none was written takes lb
 //  for a weight or in for a box, as the server saves it. A load can be removed.
+//  A weight is typed in the athlete's unit (lb/kg): when the line is written
+//  in another, it's typed in whole numbers and sent back converted
+//  (HIITLine.storedLoad(fromShown:in:)), so onSave always gets the line's unit.
 //
 
 import SwiftUI
@@ -21,19 +24,22 @@ struct LineAdjustTarget: Identifiable {
 struct LineAdjustSheet: View {
     let line: HIITLine
     let field: HIITLineField
-    /// Called with the new value, or nil to remove the load.
+    /// The athlete's weight unit, that a load is shown and typed in.
+    let preferred: WeightUnit
+    /// Called with the new value in the line's own unit, or nil to remove the load.
     let onSave: (Double?) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var value: Double
     @FocusState private var focused: Bool
 
-    init(line: HIITLine, field: HIITLineField, onSave: @escaping (Double?) -> Void) {
+    init(line: HIITLine, field: HIITLineField, preferred: WeightUnit = .preferred, onSave: @escaping (Double?) -> Void) {
         self.line = line
         self.field = field
+        self.preferred = preferred
         self.onSave = onSave
-        let current = field == .amount ? line.amount : line.load
-        self._value = State(initialValue: current ?? Self.startingLoad(for: line))
+        let current = field == .amount ? line.amount : line.shownLoad(in: preferred)?.value
+        self._value = State(initialValue: current ?? Self.startingLoad(for: line, in: preferred))
     }
 
     var body: some View {
@@ -76,7 +82,7 @@ struct LineAdjustSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        onSave(saved)
+                        onSave(field == .load ? line.storedLoad(fromShown: saved, in: preferred) : saved)
                         dismiss()
                     }
                     .disabled(!canSave)
@@ -100,16 +106,22 @@ struct LineAdjustSheet: View {
         .accessibilityLabel(delta < 0 ? "Less" : "More")
     }
 
-    private var step: Double { line.step(for: field) }
+    private var step: Double { field == .load ? line.loadStep(in: preferred) : line.step(for: field) }
 
-    /// Reps and calories are whole; the server rounds them too.
-    private var wholeNumbers: Bool { field == .amount && ["reps", "cal"].contains(line.amountUnit) }
+    /// Reps and calories are whole; the server rounds them too. A converted
+    /// load is whole too, since that's how it reads back (rounded down).
+    private var wholeNumbers: Bool {
+        switch field {
+        case .amount: return ["reps", "cal"].contains(line.amountUnit)
+        case .load: return line.convertsLoad(to: preferred)
+        }
+    }
 
     private var saved: Double { wholeNumbers ? value.rounded() : (value * 100).rounded() / 100 }
 
     private var canSave: Bool {
         guard value.isFinite, saved > 0 else { return false }
-        let current = field == .amount ? line.amount : line.load
+        let current = field == .amount ? line.amount : line.shownLoad(in: preferred)?.value
         return saved != current
     }
 
@@ -122,13 +134,14 @@ struct LineAdjustSheet: View {
             default: return line.amountUnit
             }
         case .load:
-            return line.loadUnit ?? (line.loads.contains("weight") ? "lb" : "in")
+            return line.shownLoadUnit(preferred)
         }
     }
 
-    /// Where a load starts when none is written: a light barbell, or a 20 in box.
-    private static func startingLoad(for line: HIITLine) -> Double {
-        line.loads.contains("weight") ? 45 : 20
+    /// Where a load starts when none is written: a light barbell (45 lb, 20 kg), or a 20 in box.
+    private static func startingLoad(for line: HIITLine, in preferred: WeightUnit) -> Double {
+        guard line.loads.contains("weight") else { return 20 }
+        return preferred == .kg ? 20 : 45
     }
 }
 

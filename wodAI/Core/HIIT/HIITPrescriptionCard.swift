@@ -9,7 +9,9 @@
 //  list of what it can be swapped for (MovementSwapSheet), and tapping its count
 //  or load opens LineAdjustSheet; a movement that takes a load but has none
 //  written offers "+ Load". Without swapping, `onMovementTap` (the metcon
-//  feed) makes each name open the movement page instead.
+//  feed) makes each name open the movement page instead. Loads read in the
+//  athlete's weight unit (lb/kg), converted and rounded down when the line is
+//  written in another.
 //
 
 import SwiftUI
@@ -25,6 +27,9 @@ struct HIITPrescriptionCard<Accessory: View>: View {
     /// Makes each movement name open its movement page; ignored when `swapping` is set.
     var onMovementTap: ((HIITLine) -> Void)? = nil
     @ViewBuilder var accessory: () -> Accessory
+
+    /// Loads are shown in the athlete's unit (HIITLine.shownLoad).
+    @AppStorage(WeightUnit.storageKey) private var weightUnit: WeightUnit = .lb
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -105,7 +110,7 @@ struct HIITPrescriptionCard<Accessory: View>: View {
     /// The load, tappable to adjust; "+ Load" when the movement takes one and none is written.
     @ViewBuilder
     private func load(_ line: HIITLine) -> some View {
-        if let text = line.loadText {
+        if let text = line.loadText(in: weightUnit) {
             let label = Text(text)
                 .font(.subheadline)
                 .foregroundColor(Color("SecondaryText"))

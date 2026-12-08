@@ -15,6 +15,11 @@ struct wodAIApp: App {
 
     init() {
         #if DEBUG
+        WeightUnit.registerDefault(uiTesting: UITestMode.isActive)
+        #else
+        WeightUnit.registerDefault()
+        #endif
+        #if DEBUG
         if UITestMode.isActive {
             UITestMode.configure()
             return
