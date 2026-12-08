@@ -7,7 +7,9 @@
 //  Format and Duration menus, a chip per "Has movement" pick (✕ removes it)
 //  and "+ Movement", which opens a searchable list of movements
 //  (MovementPickerSheet); chips wrap onto new lines (WrappingLayout) when
-//  they don't fit on one. Next (beside
+//  they don't fit on one. Until the menus' options are in, every control
+//  shows as a placeholder of its own size, so the bar fills in at once; if
+//  they can't load, "Retry filters" stands in for the menus. Next (beside
 //  Start) or a swipe left moves on, a swipe right goes back. The card is
 //  MetconView, so Start runs the timer and the completion screen as anywhere
 //  else, and the bookmark saves it.
@@ -169,15 +171,34 @@ struct MetconFeedView: View {
 
     private var filterBar: some View {
         WrappingLayout(spacing: 8) {
-            ForEach(FilterDimension.allCases) { dimension in
-                if let options = viewModel.filterOptions[dimension] {
-                    filterMenu(dimension, options: options)
+            switch viewModel.filterBarState {
+            case .loading:
+                // Every control as a placeholder of its own size, so the bar
+                // keeps its shape and fills in at once.
+                ForEach(FilterDimension.allCases) { dimension in
+                    filterChipLabel(icon: dimension.icon, title: dimension.title, trailing: "chevron.down")
                 }
+                ForEach(viewModel.movements) { movement in
+                    movementChip(movement)
+                }
+                addMovementLabel
+            case .ready:
+                ForEach(FilterDimension.allCases) { dimension in
+                    if let options = viewModel.filterOptions[dimension] {
+                        filterMenu(dimension, options: options)
+                    }
+                }
+                ForEach(viewModel.movements) { movement in
+                    movementChip(movement)
+                }
+                addMovementButton
+            case .unavailable:
+                retryFiltersButton
+                ForEach(viewModel.movements) { movement in
+                    movementChip(movement)
+                }
+                addMovementButton
             }
-            ForEach(viewModel.movements) { movement in
-                movementChip(movement)
-            }
-            addMovementButton
             if viewModel.hasFilters {
                 Button {
                     Task { await viewModel.clearFilters() }
@@ -193,6 +214,56 @@ struct MetconFeedView: View {
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color("Background"))
+    }
+
+    /// A menu chip's look with nothing selected; the loading placeholder.
+    private func filterChipLabel(icon: String, title: String, trailing: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.caption)
+            Text(title)
+                .font(.subheadline)
+                .lineLimit(1)
+            Image(systemName: trailing)
+                .font(.caption2.weight(.semibold))
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .foregroundColor(Color("PrimaryText"))
+        .background(Capsule().fill(Color("Surface")))
+        .overlay(Capsule().stroke(Color("Border"), lineWidth: 1))
+        .redacted(reason: .placeholder)
+        .accessibilityLabel("\(title) filter, loading")
+        .accessibilityIdentifier("filterLoading-\(title)")
+    }
+
+    /// "+ Movement" while the bar loads: same size, not tappable yet.
+    private var addMovementLabel: some View {
+        addMovementContent
+            .redacted(reason: .placeholder)
+            .accessibilityLabel("Movement filter, loading")
+            .accessibilityIdentifier("filterLoading-Movement")
+    }
+
+    /// Format and Duration couldn't load: one chip tries again.
+    private var retryFiltersButton: some View {
+        Button {
+            Task { await viewModel.retryFilters() }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.clockwise")
+                    .font(.caption.weight(.semibold))
+                Text("Retry filters")
+                    .font(.subheadline)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .foregroundColor(Color("SecondaryText"))
+            .background(Capsule().fill(Color("Surface")))
+            .overlay(Capsule().stroke(Color("Border"), lineWidth: 1))
+        }
+        .accessibilityLabel("Filters couldn't load. Retry")
+        .accessibilityIdentifier("retryFilters")
     }
 
     /// A "Has movement" pick; tapping it (or its ✕) removes it.
@@ -220,21 +291,25 @@ struct MetconFeedView: View {
         .accessibilityIdentifier("movementChip-\(movement.name)")
     }
 
+    private var addMovementContent: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "plus")
+                .font(.caption.weight(.bold))
+            Text("Movement")
+                .font(.subheadline)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .foregroundColor(Color("PrimaryText"))
+        .background(Capsule().fill(Color("Surface")))
+        .overlay(Capsule().stroke(Color("Border"), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+    }
+
     private var addMovementButton: some View {
         Button {
             pickingMovement = true
         } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "plus")
-                    .font(.caption.weight(.bold))
-                Text("Movement")
-                    .font(.subheadline)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .foregroundColor(Color("PrimaryText"))
-            .background(Capsule().fill(Color("Surface")))
-            .overlay(Capsule().stroke(Color("Border"), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+            addMovementContent
         }
         .accessibilityLabel("Add movement filter")
         .accessibilityIdentifier("addMovementFilter")

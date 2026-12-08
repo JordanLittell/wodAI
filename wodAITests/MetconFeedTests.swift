@@ -397,6 +397,64 @@ struct MetconFeedTests {
         #expect(catalog.pageCalls.count - calls == 2)
     }
 
+    @Test func theFilterBarLoadsAsOne() async {
+        let catalog = FakeCatalog(count: 4)
+        let model = feed(catalog)
+        #expect(model.filterBarState == .loading)
+        #expect(model.filterOptions.isEmpty)
+        await model.start()
+        #expect(model.filterBarState == .ready)
+        #expect(Set(model.filterOptions.keys) == [.format])
+    }
+
+    @Test func filtersThatFailedToLoadAreTriedAgain() async {
+        let catalog = FakeCatalog(count: 4)
+        var catalogDown = true
+        var catalogCalls = 0
+        var api = catalog.api
+        let base = api.loadTagCatalog
+        api.loadTagCatalog = {
+            catalogCalls += 1
+            if catalogDown { throw GraphQLCallError(message: "down", code: nil) }
+            return try await base()
+        }
+        let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        #expect(model.phase == .showing)
+        #expect(model.filterBarState == .unavailable)
+        #expect(model.filterOptions.isEmpty)
+
+        // Appearing again retries, and so does the bar's Retry chip.
+        await model.start()
+        #expect(model.filterBarState == .unavailable)
+        catalogDown = false
+        await model.retryFilters()
+        #expect(model.filterBarState == .ready)
+        #expect(model.filterOptions[.format] != nil)
+        #expect(catalogCalls == 3)
+
+        // Loaded once, it isn't asked for again.
+        await model.restart()
+        #expect(catalogCalls == 3)
+    }
+
+    @Test func startingOverRetriesFiltersThatFailed() async {
+        let catalog = FakeCatalog(count: 4)
+        var catalogDown = true
+        var api = catalog.api
+        let base = api.loadTagCatalog
+        api.loadTagCatalog = {
+            if catalogDown { throw GraphQLCallError(message: "down", code: nil) }
+            return try await base()
+        }
+        let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        #expect(model.filterBarState == .unavailable)
+        catalogDown = false
+        await model.restart()
+        #expect(model.filterBarState == .ready)
+    }
+
     @Test func filterOptionsLeaveOutTagsTheCatalogLacksOrThatYieldNothing() async {
         let catalog = FakeCatalog(count: 4)
         let model = feed(catalog)

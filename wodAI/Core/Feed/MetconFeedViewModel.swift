@@ -65,6 +65,18 @@ struct MetconFeedAPI {
 
 @MainActor
 final class MetconFeedViewModel: ObservableObject {
+    /// The filter bar as a whole, so its menus appear together rather than
+    /// one by one as their requests come back.
+    enum FilterBarState: Equatable {
+        /// The tag catalog and the menus' options are on their way: the bar
+        /// shows every control as a placeholder.
+        case loading
+        case ready
+        /// The tag catalog couldn't be read; Format and Duration can't be
+        /// offered until a retry (`retryFilters`, or the feed restarting).
+        case unavailable
+    }
+
     enum Phase: Equatable {
         case loading
         case showing
@@ -86,6 +98,7 @@ final class MetconFeedViewModel: ObservableObject {
     /// Each dimension's selectable options; a dimension missing here has none
     /// and its menu is hidden. Options that would empty the feed are left out.
     @Published private(set) var filterOptions: [FilterDimension: [ResolvedFilterOption]] = [:]
+    @Published private(set) var filterBarState: FilterBarState = .loading
     /// The movement just excluded from a movement page; drives the Undo toast.
     @Published private(set) var lastExcluded: FeedMovement?
     /// Set when Undo fails.
@@ -133,6 +146,7 @@ final class MetconFeedViewModel: ObservableObject {
     /// so a page requested under the old numbering is dropped.
     private var pass = 0
     private var tagIdsByName: [String: Int] = [:]
+    private var isLoadingTagCatalog = false
     private var cardShownAt: Date?
 
     init(
@@ -152,16 +166,30 @@ final class MetconFeedViewModel: ObservableObject {
     // MARK: - Loading
 
     /// First appearance: the tag catalog and the first pass. Safe to call on
-    /// every appearance; it does nothing once the feed has started.
+    /// every appearance; once the feed has started it only retries filters
+    /// that failed to load.
     func start() async {
-        guard items.isEmpty, phase == .loading, pass == 0 else { return }
-        async let catalog: Void = loadTagCatalog()
+        guard items.isEmpty, phase == .loading, pass == 0 else {
+            await loadTagCatalog()
+            return
+        }
         await restart()
-        await catalog
     }
 
-    /// A new pass over the catalog with the current filters.
+    /// A new pass over the catalog with the current filters. Filters that
+    /// failed to load are tried again alongside it (Try again, Start over).
     func restart() async {
+        async let filters: Void = loadTagCatalog()
+        await startPass()
+        await filters
+    }
+
+    /// Tries the filter bar's tag catalog again (its Retry chip).
+    func retryFilters() async {
+        await loadTagCatalog()
+    }
+
+    private func startPass() async {
         pass += 1
         let thisPass = pass
         items = []
@@ -446,9 +474,26 @@ final class MetconFeedViewModel: ObservableObject {
         FilterDimension.allCases.compactMap { filterSelection[$0]?.option.tagName }
     }
 
+    /// Reads the tag catalog once; does nothing when it's loaded or loading.
+    /// The bar shows placeholders until the menus' options are resolved too.
     private func loadTagCatalog() async {
-        guard tagIdsByName.isEmpty else { return }
-        tagIdsByName = (try? await api.loadTagCatalog()) ?? [:]
+        guard tagIdsByName.isEmpty, !isLoadingTagCatalog else { return }
+        isLoadingTagCatalog = true
+        defer { isLoadingTagCatalog = false }
+        filterBarState = .loading
+        do {
+            let catalog = try await api.loadTagCatalog()
+            guard !catalog.isEmpty else {
+                // Nothing to filter by: the bar shows Movement alone.
+                filterOptions = [:]
+                filterBarState = .ready
+                return
+            }
+            tagIdsByName = catalog
+        } catch {
+            filterBarState = .unavailable
+            return
+        }
         await refreshFilterOptions()
     }
 
@@ -476,6 +521,7 @@ final class MetconFeedViewModel: ObservableObject {
         // A newer change will redo this.
         guard selected == filterSelection, exerciseIds == movements.map(\.id) else { return }
         filterOptions = resolved
+        filterBarState = .ready
     }
 
     // MARK: - Analytics
