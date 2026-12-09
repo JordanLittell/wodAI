@@ -1,0 +1,9 @@
+# Deletes the signed-in athlete's account and everything it owns (the
+# profile's Delete Account). A Sign in with Apple account passes a fresh
+# authorization code so the server revokes the app's Apple authorization too.
+# The app signs out once it succeeds.
+mutation DeleteUser($appleAuthorizationCode: String) {
+  deleteUser(appleAuthorizationCode: $appleAuthorizationCode) {
+    id
+  }
+}

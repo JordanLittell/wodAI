@@ -1,5 +1,5 @@
-query GetAvailableTagsQuery($selectedTagIds: [Int!]) {
-  availableTags(selectedTagIds: $selectedTagIds) {
+query GetAvailableTagsQuery($selectedTagIds: [Int!], $exerciseIds: [Int!], $metconFormat: MetconFormat) {
+  availableTags(selectedTagIds: $selectedTagIds, exerciseIds: $exerciseIds, metconFormat: $metconFormat) {
     id
     name
     description

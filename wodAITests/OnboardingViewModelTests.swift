@@ -20,6 +20,10 @@ private actor FakeOnboardingAPI: OnboardingAPI {
     var sentDaysPerWeek = false
     /// The fitness level each profile save sent (raw values), when it sent one.
     var levelsSent: [String] = []
+    /// The weight unit each profile save sent (raw values), when it sent one.
+    var unitsSent: [String] = []
+    /// The sex each profile save sent (raw values), when it sent one.
+    var gendersSent: [String] = []
     var gymIdsSeen: [Int?] = []
     var profileDelay: Duration = .zero
     var gymDelays: [Duration] = []
@@ -52,6 +56,8 @@ private actor FakeOnboardingAPI: OnboardingAPI {
         if case let .some(days) = input.restDays { restDaysSent.append(days.map(\.rawValue)) }
         if case .some = input.activeDaysPerWeek { sentDaysPerWeek = true }
         if case let .some(level) = input.fitnessLevel { levelsSent.append(level.rawValue) }
+        if case let .some(unit) = input.weightUnit { unitsSent.append(unit.rawValue) }
+        if case let .some(gender) = input.gender { gendersSent.append(gender.rawValue) }
     }
 
     func saveGym(id: Int?, name: String, equipmentIds: [Int]) async throws -> Int {
@@ -127,6 +133,7 @@ struct OnboardingViewModelTests {
     ) async -> OnboardingViewModel {
         let vm = OnboardingViewModel(
             api: api,
+            fullFlow: true,
             health: health,
             offersAppleHealth: health != nil,
             healthBudget: healthBudget,
@@ -379,6 +386,8 @@ struct OnboardingViewModelTests {
     @Test func connectingFillsInAboutYouAndOffersTheSuggestedLevel() async throws {
         let health = healthWithData()
         let vm = await ready(FakeOnboardingAPI(), health: health)
+        // In pounds whatever the simulator's region or an earlier test's pick.
+        vm.weightUnit = .lb
         vm.choose(.buildEngine)
 
         vm.connectHealth()
@@ -425,6 +434,7 @@ struct OnboardingViewModelTests {
         let health = healthWithData()
         health.uploadDelay = .seconds(2)
         let vm = await ready(FakeOnboardingAPI(), health: health, healthBudget: .milliseconds(50))
+        vm.weightUnit = .lb // in pounds whatever the region
         vm.choose(.buildEngine)
 
         vm.connectHealth()
@@ -608,5 +618,95 @@ struct AssistantGeneratingDayTests {
         #expect(state(.complete) == .done)
         #expect(state(.failed) == .failed)
         #expect(state(.canceled) == .failed)
+    }
+}
+
+/// v1's slim onboarding: weight unit, gym, equipment, About you, then the app.
+@MainActor
+struct SlimOnboardingTests {
+    private func ready(_ api: FakeOnboardingAPI, onFinished: @escaping () -> Void = {}) async -> OnboardingViewModel {
+        let vm = OnboardingViewModel(api: api, fullFlow: false, onFinished: onFinished, timezone: "America/Denver", pollInterval: .milliseconds(5))
+        await vm.load()
+        return vm
+    }
+
+    private func waitUntil(_ condition: () async -> Bool) async throws {
+        for _ in 0..<300 where !(await condition()) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    @Test func asksUnitsGymEquipmentThenAboutYou() async {
+        let vm = await ready(FakeOnboardingAPI())
+        #expect(vm.flow.current == .units)
+        #expect(!vm.flow.canGoBack)
+        vm.choose(WeightUnit.kg)
+        #expect(vm.flow.current == .gym)
+        vm.choose(vm.content.gymPresets[0])
+        #expect(vm.flow.current == .equipment)
+        vm.saveEquipment()
+        #expect(vm.flow.current == .aboutYou)
+        #expect(vm.flow.progress == 1)
+    }
+
+    @Test func theUnitIsSavedOnTheAccount() async throws {
+        let api = FakeOnboardingAPI()
+        let vm = await ready(api)
+        vm.choose(WeightUnit.kg)
+        try await waitUntil { await api.unitsSent == ["kg"] }
+        #expect(await api.unitsSent == ["kg"])
+        #expect(vm.weightUnit == .kg)
+    }
+
+    @Test func aHugeWeightIsRefusedRatherThanCrashing() async {
+        let vm = await ready(FakeOnboardingAPI())
+        vm.weightUnit = .lb
+        vm.bodyWeight = "99999999999999999999"
+        vm.weightUnit = .kg // converting it must not trap
+        #expect(vm.bodyWeight == "99999999999999999999")
+        vm.bodyWeight = "5000000000000000000" // fits an Int, but not in pounds
+        vm.sex = .female
+        #expect(!vm.aboutYouIsValid)
+        vm.bodyWeight = "64"
+        #expect(vm.aboutYouIsValid)
+    }
+
+    @Test func aboutYouNeedsMaleOrFemale() async {
+        let vm = await ready(FakeOnboardingAPI())
+        vm.choose(WeightUnit.lb)
+        vm.choose(vm.content.gymPresets[0])
+        vm.saveEquipment()
+        #expect(!vm.aboutYouIsValid)
+        vm.sex = .female
+        #expect(vm.aboutYouIsValid)
+        #expect(OnboardingSex.onboardingOptions == [.male, .female])
+    }
+
+    @Test func finishingOpensTheAppWithoutWaitingForAPlan() async throws {
+        let api = FakeOnboardingAPI()
+        var finished = false
+        let vm = await ready(api, onFinished: { finished = true })
+        vm.choose(WeightUnit.lb)
+        vm.choose(vm.content.gymPresets[0])
+        vm.saveEquipment()
+        vm.sex = .male
+        vm.age = "34"
+        vm.finish()
+        try await waitUntil { finished }
+        #expect(finished)
+        #expect(vm.phase == .ready)
+        let calls = await api.calls
+        #expect(calls.contains("complete:America/Denver"))
+        #expect(!calls.contains("startPlan"))
+        #expect(await api.gendersSent == ["male"])
+    }
+
+    @Test func anAthleteAlreadyOnboardedGoesStraightIn() async {
+        let api = FakeOnboardingAPI()
+        await api.setProvisioned(true)
+        var finished = false
+        _ = await ready(api, onFinished: { finished = true })
+        #expect(finished)
+        #expect(!(await api.calls).contains("startPlan"))
     }
 }

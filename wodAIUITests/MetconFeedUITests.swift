@@ -1,0 +1,110 @@
+//
+//  MetconFeedUITests.swift
+//  wodAIUITests
+//
+//  The first release's shell: the Workout page is the metcon feed (fixtures
+//  under -uiTesting, "UI Metcon 1"…), the menu holds only Workout, Saved,
+//  Equipment and Skills, and the profile opens from the top right.
+//
+
+import XCTest
+
+final class MetconFeedUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-uiTesting"]
+        app.launch()
+    }
+
+    func testTheFeedCyclesMetcons() {
+        let first = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'UI Metcon'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        let firstTitle = first.label
+        XCTAssertFalse(app.buttons["feedPreviousButton"].isEnabled)
+
+        app.buttons["feedNextButton"].tap()
+        let next = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'UI Metcon' AND label != %@", firstTitle)).firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Start"].exists)
+
+        // Previous comes back to the first card, where it's disabled.
+        let previous = app.buttons["feedPreviousButton"]
+        XCTAssertTrue(previous.isEnabled)
+        previous.tap()
+        XCTAssertTrue(app.staticTexts[firstTitle].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["feedPreviousButton"].isEnabled)
+    }
+
+    func testMovementFiltersAddAndRemove() {
+        XCTAssertFalse(app.buttons["filter-body"].exists)
+        app.buttons["addMovementFilter"].tap()
+        let thrusters = app.buttons["movementOption-Thrusters"]
+        XCTAssertTrue(thrusters.waitForExistence(timeout: 5))
+        thrusters.tap()
+        XCTAssertTrue(app.buttons["movementChip-Thrusters"].waitForExistence(timeout: 5))
+
+        // Add still offered; a second pick narrows further.
+        app.buttons["addMovementFilter"].tap()
+        let burpees = app.buttons["movementOption-Burpees"]
+        XCTAssertTrue(burpees.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["movementOption-Thrusters"].exists)
+        burpees.tap()
+        XCTAssertTrue(app.buttons["movementChip-Burpees"].waitForExistence(timeout: 5))
+
+        // Chips wrap rather than running off the screen.
+        let screen = app.windows.firstMatch.frame
+        for id in ["movementChip-Thrusters", "movementChip-Burpees", "addMovementFilter"] {
+            XCTAssertLessThanOrEqual(app.buttons[id].frame.maxX, screen.maxX, id)
+        }
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "filter-bar-wrapped"
+        shot.lifetime = .keepAlways
+        add(shot)
+
+        // Remove one.
+        app.buttons["movementChip-Thrusters"].tap()
+        XCTAssertFalse(app.buttons["movementChip-Thrusters"].waitForExistence(timeout: 2))
+        XCTAssertTrue(app.buttons["movementChip-Burpees"].exists)
+    }
+
+    func testTheMenuShowsOnlyThisReleasesPages() {
+        app.buttons["line.3.horizontal"].firstMatch.tap()
+        for label in ["Workout", "Saved", "Equipment", "Skills", "Sign Out"] {
+            XCTAssertTrue(app.buttons[label].waitForExistence(timeout: 3), label)
+        }
+        for label in ["Training", "Activity", "Devices", "Connect"] {
+            XCTAssertFalse(app.buttons[label].exists, label)
+        }
+    }
+
+    func testProfileOpensFromTheTopRight() {
+        app.buttons["profileButton"].tap()
+        XCTAssertTrue(app.textFields["usernameField"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["deleteAccountButton"].exists)
+    }
+
+    func testTheProfileSwitchesLoadsBetweenLbAndKg() {
+        // Every fixture card has a 24 kg swing (the feed is shuffled, so
+        // which card comes first varies).
+        XCTAssertTrue(app.staticTexts["52 lb"].waitForExistence(timeout: 5)) // 52.9, rounded down
+
+        app.buttons["profileButton"].tap()
+        let picker = app.segmentedControls["weightUnitPicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertTrue(picker.buttons["lb"].isSelected)
+        picker.buttons["kg"].tap()
+        XCTAssertTrue(picker.buttons["kg"].isSelected)
+        app.swipeDown(velocity: .fast) // close the sheet
+
+        XCTAssertTrue(app.staticTexts["24 kg"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["52 lb"].exists)
+
+        // Back to lb, so the next run starts where it expects.
+        app.buttons["profileButton"].tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.buttons["lb"].tap()
+    }
+}

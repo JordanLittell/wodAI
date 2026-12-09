@@ -8,6 +8,29 @@
 
 import SwiftUI
 
+// MARK: - Units
+
+/// lb or kg (v1's first step). Moves on as soon as one is tapped.
+struct UnitsStep: View {
+    @ObservedObject var viewModel: OnboardingViewModel
+
+    var body: some View {
+        OnboardingPage(title: "Pounds or kilograms?", subtitle: "Every weight in the app shows in this unit. You can change it on your profile.") {
+            VStack(spacing: 10) {
+                ForEach(WeightUnit.allCases) { unit in
+                    OnboardingOption(
+                        icon: "scalemass",
+                        title: unit == .lb ? "Pounds (lb)" : "Kilograms (kg)",
+                        subtitle: unit == .lb ? "135 lb, 95 lb" : "60 kg, 40 kg",
+                        isSelected: viewModel.weightUnit == unit
+                    ) { viewModel.choose(unit) }
+                    .accessibilityIdentifier("onboardingUnit-\(unit.rawValue)")
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Goal
 
 struct GoalStep: View {
@@ -316,9 +339,9 @@ struct AboutYouStep: View {
     @ObservedObject var viewModel: OnboardingViewModel
 
     var body: some View {
-        OnboardingPage(title: "A little about you", subtitle: "Optional. Helps us estimate calories and heart-rate zones.") {
+        OnboardingPage(title: "A little about you", subtitle: subtitle) {
             WrappingLayout(spacing: 8) {
-                ForEach(OnboardingSex.allCases, id: \.self) { option in
+                ForEach(viewModel.isFullFlow ? OnboardingSex.allCases : OnboardingSex.onboardingOptions, id: \.self) { option in
                     OnboardingChip(title: option.title, isSelected: viewModel.sex == option) {
                         viewModel.sex = viewModel.sex == option ? nil : option
                     }
@@ -330,7 +353,22 @@ struct AboutYouStep: View {
                     OnboardingNumberField(label: "Height", text: $viewModel.heightFeet, unit: "ft")
                     OnboardingNumberField(label: "", text: $viewModel.heightInches, unit: "in")
                 }
-                OnboardingNumberField(label: "Weight", text: $viewModel.bodyWeight, unit: "lb")
+                OnboardingNumberField(label: "Weight", text: $viewModel.bodyWeight, unit: viewModel.weightUnit.title)
+            }
+            // The slim flow asked it on its own step.
+            if !viewModel.flow.asksUnits {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Weights in")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(Color("SecondaryText"))
+                    Picker("Weights in", selection: $viewModel.weightUnit) {
+                        ForEach(WeightUnit.allCases) { unit in
+                            Text(unit.title).tag(unit)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("onboardingWeightUnit")
+                }
             }
         } footer: {
             OnboardingErrorText(message: viewModel.errorMessage)
@@ -341,5 +379,11 @@ struct AboutYouStep: View {
                 action: viewModel.finish
             )
         }
+    }
+
+    private var subtitle: String {
+        viewModel.isFullFlow
+            ? "Optional. Helps us estimate calories and heart-rate zones. Pick lb or kg for every weight in the app."
+            : "Sex sets the weights and reps you're given. Age, height and weight are optional; they help estimate calories and heart-rate zones."
     }
 }

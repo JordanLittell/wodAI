@@ -59,13 +59,19 @@ struct HIITLine: Identifiable, Hashable {
         }
     }
 
-    /// "95 lb", "24 in"; nil when unloaded.
+    /// "95 lb", "24 in" in the line's own unit, as the server stores it; nil when
+    /// unloaded. What the athlete sees is `loadText(in:)`.
     var loadText: String? {
         guard let load, let loadUnit else { return nil }
         return "\(Self.trim(load)) \(loadUnit)"
     }
 
-    private static func trim(_ n: Double) -> String {
+    /// "43 kg" for a 95 lb line when the athlete uses kg; nil when unloaded.
+    func loadText(in preferred: WeightUnit) -> String? {
+        shownLoad(in: preferred)?.text
+    }
+
+    static func trim(_ n: Double) -> String {
         n.rounded() == n ? String(Int(n)) : String(format: "%g", (n * 100).rounded() / 100)
     }
 }
@@ -95,12 +101,12 @@ struct SwapOption: Identifiable, Hashable {
 
     var id: Int { preview.exerciseId }
 
-    /// "Row · 21 Cal", "Front Squat · 9 reps · 95 lb", "Run · 300m"; just the name when
-    /// there's nothing to show.
-    var label: String {
+    /// "Row · 21 Cal", "Front Squat · 9 reps · 43 kg", "Run · 300m"; just the name when
+    /// there's nothing to show. The load is in the athlete's unit.
+    func label(in preferred: WeightUnit) -> String {
         // A bare count reads as reps in a row ("9 Thrusters"), not after a name.
         let amount = preview.amountText.map { preview.amountUnit == "reps" && !preview.max ? "\($0) reps" : $0 }
-        let details = [amount, preview.loadText].compactMap { $0 }
+        let details = [amount, preview.loadText(in: preferred)].compactMap { $0 }
         return ([preview.name] + details).joined(separator: " · ")
     }
 }
@@ -153,6 +159,95 @@ extension HIITLine {
             case "pood": return 0.5
             default: return 5 // lb
             }
+        }
+    }
+}
+
+// MARK: - Loads in the athlete's unit
+//
+// The server keeps every load in the unit it was written in (lb, kg, pood, or
+// in for a box). The athlete sees weights in their own unit (WeightUnit,
+// asked in onboarding and on the profile): a weight in another unit is
+// converted and rounded down to a whole number ("95 lb" reads "43 kg", "24 kg"
+// reads "52 lb", "1.5 pood" reads "24 kg"). A weight already in their unit is
+// shown as written ("32.5 kg"), and a box height is never converted.
+//
+// Adjusting a converted load is done in the athlete's unit, in whole numbers,
+// and sent back in the line's unit (`storedLoad(fromShown:in:)`), rounded so
+// it reads back as the number typed.
+
+/// A line's load as the athlete sees it.
+struct ShownLoad: Equatable {
+    let value: Double
+    /// lb, kg, pood or in.
+    let unit: String
+    /// Whether it was converted from the line's own unit (and so rounded down).
+    let isConverted: Bool
+
+    var text: String { "\(HIITLine.trim(value)) \(unit)" }
+}
+
+extension HIITLine {
+    /// Kilograms in one of the server's weight LoadUnits; nil for a box height.
+    static func kilograms(perLoadUnit unit: String) -> Double? {
+        switch unit {
+        case "lb": return WeightUnit.lb.kilograms
+        case "kg": return 1
+        case "pood": return 16 // as kettlebells are sold: 1 pood = 16 kg
+        default: return nil
+        }
+    }
+
+    /// The unit the server keeps this line's load in, or would give a new one:
+    /// lb for a weight, in for a box.
+    var storedLoadUnit: String { loadUnit ?? (loads.contains("weight") ? "lb" : "in") }
+
+    /// Whether a load on this line is shown in another unit than it's kept in.
+    func convertsLoad(to preferred: WeightUnit) -> Bool {
+        storedLoadUnit != preferred.rawValue && Self.kilograms(perLoadUnit: storedLoadUnit) != nil
+    }
+
+    /// The unit a load on this line is shown and typed in.
+    func shownLoadUnit(_ preferred: WeightUnit) -> String {
+        convertsLoad(to: preferred) ? preferred.rawValue : storedLoadUnit
+    }
+
+    /// The load as the athlete sees it; nil when unloaded.
+    func shownLoad(in preferred: WeightUnit) -> ShownLoad? {
+        guard let load, let loadUnit else { return nil }
+        guard loadUnit != preferred.rawValue, let perUnit = Self.kilograms(perLoadUnit: loadUnit) else {
+            return ShownLoad(value: load, unit: loadUnit, isConverted: false)
+        }
+        let value = Self.roundDown(load * perUnit / preferred.kilograms)
+        return ShownLoad(value: value, unit: preferred.rawValue, isConverted: true)
+    }
+
+    /// A load typed in the athlete's unit (`shownLoadUnit`), in the line's own
+    /// unit for the server. The server keeps two decimal places, so this rounds
+    /// up to the next hundredth: 45 kg on a pood line is 2.82 pood (45.12 kg),
+    /// which reads back as 45, where 2.81 (44.96 kg) would read 44.
+    func storedLoad(fromShown value: Double, in preferred: WeightUnit) -> Double {
+        guard convertsLoad(to: preferred), let perUnit = Self.kilograms(perLoadUnit: storedLoadUnit) else { return value }
+        let exact = value * preferred.kilograms / perUnit
+        return (exact * 100 - 1e-6).rounded(.up) / 100
+    }
+
+    /// A converted weight, rounded down to a whole number (43.09 → 43). The
+    /// tiny allowance keeps float error from turning 45.0 into 44.99… → 44.
+    /// Under 1 it keeps a tenth, so a load never reads 0.
+    static func roundDown(_ value: Double) -> Double {
+        let whole = (value + 1e-6).rounded(.down)
+        return whole >= 1 ? whole : ((value + 1e-6) * 10).rounded(.down) / 10
+    }
+
+    /// The step a load stepper moves by, in the shown unit. A converted load is
+    /// typed in whole numbers, so kg steps by 2 there rather than 2.5.
+    func loadStep(in preferred: WeightUnit) -> Double {
+        switch shownLoadUnit(preferred) {
+        case "kg": return convertsLoad(to: preferred) ? 2 : 2.5
+        case "in": return 2
+        case "pood": return 0.5
+        default: return 5 // lb
         }
     }
 }

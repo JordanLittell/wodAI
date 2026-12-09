@@ -7,9 +7,10 @@ import WodAiAPI
 public class SavedHiitWorkoutsQuery: GraphQLQuery {
   public static let operationName: String = "SavedHiitWorkoutsQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "6254d15fb4144c44b11ad1036be9bf4a368300882d09f6950bc49df4542f5a0c",
+    operationIdentifier: "8eeb5b454227852958f97f4ab7a72a698eeef73627af8e0a3a92f4ea66385f38",
     definition: .init(
-      #"query SavedHiitWorkoutsQuery { savedHiitWorkouts { __typename id savedAt workout { __typename id name format displayText stimulus constraintType constraintMagnitude timeCap timingScheme { __typename version segments { __typename rounds phases { __typename durationSeconds direction label } } phases { __typename durationSeconds direction label } } } } }"#
+      #"query SavedHiitWorkoutsQuery { savedHiitWorkouts { __typename id savedAt workout { __typename id name format displayText stimulus constraintType constraintMagnitude timeCap prescriptions { __typename ...HiitLineFields } parts { __typename id order format restAfterSeconds } timingScheme { __typename version segments { __typename rounds phases { __typename durationSeconds direction label } } phases { __typename durationSeconds direction label } } tags { __typename id name } } } }"#,
+      fragments: [HiitLineFields.self]
     ))
 
   public init() {}
@@ -62,7 +63,10 @@ public class SavedHiitWorkoutsQuery: GraphQLQuery {
           .field("constraintType", String.self),
           .field("constraintMagnitude", Int.self),
           .field("timeCap", Int?.self),
+          .field("prescriptions", [Prescription].self),
+          .field("parts", [Part].self),
           .field("timingScheme", TimingScheme?.self),
+          .field("tags", [Tag]?.self),
         ] }
 
         public var id: Int { __data["id"] }
@@ -73,7 +77,64 @@ public class SavedHiitWorkoutsQuery: GraphQLQuery {
         public var constraintType: String { __data["constraintType"] }
         public var constraintMagnitude: Int { __data["constraintMagnitude"] }
         public var timeCap: Int? { __data["timeCap"] }
+        public var prescriptions: [Prescription] { __data["prescriptions"] }
+        public var parts: [Part] { __data["parts"] }
         public var timingScheme: TimingScheme? { __data["timingScheme"] }
+        public var tags: [Tag]? { __data["tags"] }
+
+        /// SavedHiitWorkout.Workout.Prescription
+        ///
+        /// Parent Type: `HIITPrescription`
+        public struct Prescription: WodAiAPI.SelectionSet {
+          public let __data: DataDict
+          public init(_dataDict: DataDict) { __data = _dataDict }
+
+          public static var __parentType: any ApolloAPI.ParentType { WodAiAPI.Objects.HIITPrescription }
+          public static var __selections: [ApolloAPI.Selection] { [
+            .field("__typename", String.self),
+            .fragment(HiitLineFields.self),
+          ] }
+
+          public var line: Int { __data["line"] }
+          public var partId: Int? { __data["partId"] }
+          public var amount: Double? { __data["amount"] }
+          public var amountUnit: GraphQLEnum<WodAiAPI.AmountUnit> { __data["amountUnit"] }
+          public var max: Bool { __data["max"] }
+          public var load: Double? { __data["load"] }
+          public var loadUnit: GraphQLEnum<WodAiAPI.LoadUnit>? { __data["loadUnit"] }
+          public var exercise: Exercise { __data["exercise"] }
+
+          public struct Fragments: FragmentContainer {
+            public let __data: DataDict
+            public init(_dataDict: DataDict) { __data = _dataDict }
+
+            public var hiitLineFields: HiitLineFields { _toFragment() }
+          }
+
+          public typealias Exercise = HiitLineFields.Exercise
+        }
+
+        /// SavedHiitWorkout.Workout.Part
+        ///
+        /// Parent Type: `HIITPart`
+        public struct Part: WodAiAPI.SelectionSet {
+          public let __data: DataDict
+          public init(_dataDict: DataDict) { __data = _dataDict }
+
+          public static var __parentType: any ApolloAPI.ParentType { WodAiAPI.Objects.HIITPart }
+          public static var __selections: [ApolloAPI.Selection] { [
+            .field("__typename", String.self),
+            .field("id", Int.self),
+            .field("order", Int.self),
+            .field("format", String?.self),
+            .field("restAfterSeconds", Int?.self),
+          ] }
+
+          public var id: Int { __data["id"] }
+          public var order: Int { __data["order"] }
+          public var format: String? { __data["format"] }
+          public var restAfterSeconds: Int? { __data["restAfterSeconds"] }
+        }
 
         /// SavedHiitWorkout.Workout.TimingScheme
         ///
@@ -151,6 +212,24 @@ public class SavedHiitWorkoutsQuery: GraphQLQuery {
             public var direction: GraphQLEnum<WodAiAPI.PhaseDirection> { __data["direction"] }
             public var label: String? { __data["label"] }
           }
+        }
+
+        /// SavedHiitWorkout.Workout.Tag
+        ///
+        /// Parent Type: `Tag`
+        public struct Tag: WodAiAPI.SelectionSet {
+          public let __data: DataDict
+          public init(_dataDict: DataDict) { __data = _dataDict }
+
+          public static var __parentType: any ApolloAPI.ParentType { WodAiAPI.Objects.Tag }
+          public static var __selections: [ApolloAPI.Selection] { [
+            .field("__typename", String.self),
+            .field("id", Int.self),
+            .field("name", String.self),
+          ] }
+
+          public var id: Int { __data["id"] }
+          public var name: String { __data["name"] }
         }
       }
     }

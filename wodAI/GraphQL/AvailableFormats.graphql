@@ -1,0 +1,9 @@
+# The feed's Format menu: each classified format (HIITWorkout.metconFormat)
+# with how many catalog workouts it leaves on top of the other filters.
+# Formats that leave none aren't returned.
+query AvailableFormats($tagIds: [Int!], $exerciseIds: [Int!]) {
+  availableFormats(tagIds: $tagIds, exerciseIds: $exerciseIds) {
+    format
+    count
+  }
+}

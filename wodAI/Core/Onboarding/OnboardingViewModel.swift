@@ -5,6 +5,13 @@
 //  Drives onboarding: holds each step's answers and hands the step order to
 //  OnboardingFlow.
 //
+//  v1 (ReleaseFeatures.fullOnboarding off) runs the slim flow: weight unit,
+//  gym, equipment, About you (Male or Female required; age, height and
+//  weight optional). Finishing marks the athlete as onboarded and opens the
+//  app at once; the server plans no week for them. The rest of this file
+//  (goal, Health, experience, schedule, skills, lifts, the planning wait) is
+//  the full flow, kept for when it comes back.
+//
 //  Moving on never waits for the network. Each answer is saved in the
 //  background, one save at a time in the order they were made, so a slow save
 //  can't land after a newer one; Finish waits for every save (retrying any
@@ -103,6 +110,9 @@ enum OnboardingSex: CaseIterable {
         }
     }
 
+    /// What v1's About you offers.
+    static let onboardingOptions: [OnboardingSex] = [.male, .female]
+
     var api: WodAiAPI.Gender {
         switch self {
         case .male: return .male
@@ -158,7 +168,25 @@ final class OnboardingViewModel: ObservableObject {
     @Published var age = ""
     @Published var heightFeet = ""
     @Published var heightInches = ""
+    /// Body weight as typed, in `weightUnit`.
     @Published var bodyWeight = ""
+    /// The athlete's weight unit, asked on About you: it's what body weight is
+    /// typed in, and how every load in the app reads (WeightUnit.storageKey).
+    /// Saved on the phone as soon as it's picked; a typed body weight is
+    /// converted to the new unit.
+    @Published var weightUnit: WeightUnit = .preferred {
+        didSet {
+            guard weightUnit != oldValue else { return }
+            UserDefaults.standard.set(weightUnit.rawValue, forKey: WeightUnit.storageKey)
+            // Int(exactly:) refuses what isn't a whole number in range (a pasted
+            // huge number, infinity), which Int(_:) would crash on; such text
+            // is left as typed and fails validation.
+            if let typed = Double(bodyWeight),
+               let converted = Int(exactly: weightUnit.fromPounds(oldValue.toPounds(typed)).rounded()) {
+                bodyWeight = String(converted)
+            }
+        }
+    }
     @Published private(set) var health: OnboardingHealthState = .pitch
     /// The level picked on the Health step's card, starting at the suggestion.
     @Published var healthLevel: OnboardingLevel = .beginner
@@ -167,6 +195,8 @@ final class OnboardingViewModel: ObservableObject {
     @Published private(set) var confirmedLevel: OnboardingLevel?
 
     private let api: OnboardingAPI
+    /// The full flow, or v1's slim one (`OnboardingFlow.slim`).
+    let isFullFlow: Bool
     private let healthSource: HealthConnecting?
     private let healthBudget: Duration
     /// Bumped on each connect, so a late answer from an earlier one is ignored.
@@ -194,6 +224,7 @@ final class OnboardingViewModel: ObservableObject {
 
     init(
         api: OnboardingAPI = ApolloOnboardingAPI(),
+        fullFlow: Bool = ReleaseFeatures.fullOnboarding,
         /// Nil reads Apple Health through HealthSync where it's available.
         health: HealthConnecting? = nil,
         offersAppleHealth: Bool = true,
@@ -205,6 +236,7 @@ final class OnboardingViewModel: ObservableObject {
         pollInterval: Duration = .seconds(3)
     ) {
         self.api = api
+        self.isFullFlow = fullFlow
         self.healthSource = offersAppleHealth ? (health ?? (HealthSync.shared.isAvailable ? HealthSync.shared : nil)) : nil
         self.healthBudget = healthBudget
         self.onFinished = onFinished
@@ -227,6 +259,11 @@ final class OnboardingViewModel: ObservableObject {
             // Already onboarded on the server: they left while their week was
             // being planned, so pick the wait back up.
             if try await api.isProvisioned() {
+                // The slim flow never waits on a plan: straight into the app.
+                guard isFullFlow else {
+                    onFinished()
+                    return
+                }
                 if (try? await api.planStatus()) == nil {
                     _ = try? await api.startPlan(timezone: timezone)
                 }
@@ -234,7 +271,9 @@ final class OnboardingViewModel: ObservableObject {
                 return
             }
             content = try await api.loadContent()
-            flow = OnboardingFlow(ladderRungCounts: content.ladders.map(\.rungs.count), includesAppleHealth: healthSource != nil)
+            flow = isFullFlow
+                ? OnboardingFlow(ladderRungCounts: content.ladders.map(\.rungs.count), includesAppleHealth: healthSource != nil)
+                : .slim
             phase = .ready
         } catch {
             phase = .failed
@@ -287,6 +326,16 @@ final class OnboardingViewModel: ObservableObject {
     }
 
     // MARK: - Steps
+
+    /// The weight unit (slim flow): kept on the phone at once, and saved on
+    /// the account so it follows them to another phone.
+    func choose(_ unit: WeightUnit) {
+        guard flow.current == .units else { return }
+        weightUnit = unit
+        let input = UpdateUserInput(weightUnit: .some(GraphQLEnum(rawValue: unit.rawValue)))
+        save("units") { [api] in try await api.updateProfile(input) }
+        advance()
+    }
 
     func choose(_ goal: TrainingGoal) {
         guard flow.current == .goal else { return }
@@ -380,7 +429,7 @@ final class OnboardingViewModel: ObservableObject {
             heightInches = String(inches % 12)
         }
         if bodyWeight.isEmpty, let pounds = snapshot.weightPounds.map({ Int($0.rounded()) }), (50...600).contains(pounds) {
-            bodyWeight = String(pounds)
+            bodyWeight = String(Int(weightUnit.fromPounds(Double(pounds)).rounded()))
         }
     }
 
@@ -501,7 +550,12 @@ final class OnboardingViewModel: ObservableObject {
     // MARK: - About you
 
     private var ageValue: Int? { Int(age).flatMap { (13...100).contains($0) ? $0 : nil } }
-    private var weightValue: Int? { Int(bodyWeight).flatMap { (50...600).contains($0) ? $0 : nil } }
+    /// Body weight in pounds, as the server keeps it.
+    private var weightValue: Int? {
+        Int(bodyWeight)
+            .flatMap { Int(exactly: weightUnit.toPounds(Double($0)).rounded()) }
+            .flatMap { (50...600).contains($0) ? $0 : nil }
+    }
     private var heightValue: Int? {
         guard let feet = Int(heightFeet), (3...8).contains(feet) else { return nil }
         let inches = heightInches.isEmpty ? 0 : (Int(heightInches) ?? -1)
@@ -509,9 +563,11 @@ final class OnboardingViewModel: ObservableObject {
         return feet * 12 + inches
     }
 
-    /// Every field is optional, but one that's filled in must make sense.
+    /// Every field is optional, but one that's filled in must make sense. The
+    /// slim flow needs Male or Female: it decides which numbers a workout shows.
     var aboutYouIsValid: Bool {
-        (age.isEmpty || ageValue != nil)
+        (isFullFlow || sex != nil)
+            && (age.isEmpty || ageValue != nil)
             && (bodyWeight.isEmpty || weightValue != nil)
             && ((heightFeet.isEmpty && heightInches.isEmpty) || heightValue != nil)
     }
@@ -532,7 +588,11 @@ final class OnboardingViewModel: ObservableObject {
                 try await flushSaves()
                 try await api.complete(timezone: timezone)
                 isFinishing = false
-                startWaiting()
+                if isFullFlow {
+                    startWaiting()
+                } else {
+                    onFinished()
+                }
             } catch {
                 isFinishing = false
                 errorMessage = "Couldn't save your answers. Check your connection and try again."

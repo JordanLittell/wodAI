@@ -35,6 +35,7 @@ public enum SchemaMetadata: ApolloAPI.SchemaMetadata {
     case "CompletedWodsResponse": return WodAiAPI.Objects.CompletedWodsResponse
     case "Component": return WodAiAPI.Objects.Component
     case "Equipment": return WodAiAPI.Objects.Equipment
+    case "FormatFacet": return WodAiAPI.Objects.FormatFacet
     case "GenerationComplete": return WodAiAPI.Objects.GenerationComplete
     case "GenerationDraftHiitBlock": return WodAiAPI.Objects.GenerationDraftHiitBlock
     case "GenerationFailed": return WodAiAPI.Objects.GenerationFailed
@@ -58,6 +59,7 @@ public enum SchemaMetadata: ApolloAPI.SchemaMetadata {
     case "HeartRateSample": return WodAiAPI.Objects.HeartRateSample
     case "HeartRateSummary": return WodAiAPI.Objects.HeartRateSummary
     case "MemoryItem": return WodAiAPI.Objects.MemoryItem
+    case "MovementFacet": return WodAiAPI.Objects.MovementFacet
     case "Mutation": return WodAiAPI.Objects.Mutation
     case "Query": return WodAiAPI.Objects.Query
     case "RecoveryStatus": return WodAiAPI.Objects.RecoveryStatus

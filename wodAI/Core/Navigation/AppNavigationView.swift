@@ -10,12 +10,30 @@ enum AppDestination {
 }
 
 struct AppNavigationView: View {
-    @State private var destination: AppDestination = .workout
+    @State private var destination: AppDestination
     @State private var showMenu: Bool
+    @State private var showProfile = false
+    @StateObject private var featureFlags: FeatureFlags
     @EnvironmentObject var authManager: AuthManager
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var weightUnitSync: WeightUnitSync {
+        #if DEBUG
+        WeightUnitSync(api: UITestMode.isActive ? .off : .live)
+        #else
+        WeightUnitSync(api: .live)
+        #endif
+    }
 
     init(showMenu: Bool = false) {
         self._showMenu = State(initialValue: showMenu)
+        #if DEBUG
+        self._destination = State(initialValue: UITestMode.initialDestination ?? .workout)
+        self._featureFlags = StateObject(wrappedValue: FeatureFlags(api: UITestMode.isActive ? .off : .live))
+        #else
+        self._destination = State(initialValue: .workout)
+        self._featureFlags = StateObject(wrappedValue: FeatureFlags())
+        #endif
     }
 
     var body: some View {
@@ -34,7 +52,29 @@ struct AppNavigationView: View {
                                     .foregroundColor(Color("PrimaryText"))
                             }
                         }
+                        ToolbarItem(placement: .navigationBarTrailing) {
+                            Button {
+                                showProfile = true
+                            } label: {
+                                Image(systemName: "person.crop.circle")
+                                    .font(.title3)
+                                    .foregroundColor(Color("PrimaryText"))
+                            }
+                            .accessibilityLabel("Profile")
+                            .accessibilityIdentifier("profileButton")
+                        }
                     }
+            }
+            .sheet(isPresented: $showProfile) {
+                #if DEBUG
+                if UITestMode.isActive {
+                    AccountProfileView(viewModel: AccountProfileViewModel(api: .preview))
+                } else {
+                    AccountProfileView()
+                }
+                #else
+                AccountProfileView()
+                #endif
             }
 
             if showMenu {
@@ -53,14 +93,42 @@ struct AppNavigationView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: showMenu)
+        .environmentObject(featureFlags)
+        // Per-athlete features and the account's weight unit, read again
+        // whenever the app comes back.
+        .task {
+            async let units: Void = weightUnitSync.pull()
+            await featureFlags.refresh()
+            await units
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task {
+                async let units: Void = weightUnitSync.pull()
+                await featureFlags.refresh()
+                await units
+            }
+        }
     }
 
     @ViewBuilder
     private var contentView: some View {
         switch destination {
         case .workout:
-            // The week's sessions. Metcons open only from a session block
-            // (or a saved workout), never from the menu.
+            // The curated metcon feed, one at a time.
+            #if DEBUG
+            if UITestMode.isActive {
+                MetconFeedView(viewModel: MetconFeedViewModel(api: .fixtures, track: { _ in }))
+            } else {
+                MetconFeedView()
+            }
+            #else
+            MetconFeedView()
+            #endif
+        case .training:
+            // The week's sessions (the weekly plan and the coach chat), on
+            // for the athletes the server says (`FeatureFlags.training`). The old Training
+            // page (coach memory, TrainingMemoryView) is retired.
             #if DEBUG
             if UITestMode.isActive {
                 AssistantView(viewModel: .uiTesting(), makeChat: AssistantChatViewModel.uiTesting)
@@ -69,18 +137,6 @@ struct AppNavigationView: View {
             }
             #else
             AssistantView()
-            #endif
-        case .training:
-            // Your training: what the coach keeps to. Its own page, so the
-            // Workout page stays about the week.
-            #if DEBUG
-            if UITestMode.isActive {
-                TrainingMemoryView(viewModel: TrainingMemoryViewModel(api: .preview(.sample), track: { _ in }))
-            } else {
-                TrainingMemoryView()
-            }
-            #else
-            TrainingMemoryView()
             #endif
         case .saved:
             SavedWorkoutsView()
@@ -102,6 +158,7 @@ struct SideMenuView: View {
     @Binding var destination: AppDestination
     @Binding var showMenu: Bool
     @EnvironmentObject var authManager: AuthManager
+    @EnvironmentObject var featureFlags: FeatureFlags
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -129,27 +186,11 @@ struct SideMenuView: View {
                 }
 
                 MenuRow(
-                    icon: "target",
-                    label: "Training",
-                    isSelected: destination == .training
-                ) {
-                    navigate(to: .training)
-                }
-
-                MenuRow(
                     icon: "bookmark.fill",
                     label: "Saved",
                     isSelected: destination == .saved
                 ) {
                     navigate(to: .saved)
-                }
-
-                MenuRow(
-                    icon: "chart.bar.fill",
-                    label: "Activity",
-                    isSelected: destination == .activity
-                ) {
-                    navigate(to: .activity)
                 }
 
                 MenuRow(
@@ -168,20 +209,45 @@ struct SideMenuView: View {
                     navigate(to: .skills)
                 }
 
-                MenuRow(
-                    icon: "applewatch.radiowaves.left.and.right",
-                    label: "Devices",
-                    isSelected: destination == .devices
-                ) {
-                    navigate(to: .devices)
+                // Per athlete: the server turns it on (User.features).
+                if featureFlags.training {
+                    MenuRow(
+                        icon: "calendar",
+                        label: "Training",
+                        isSelected: destination == .training
+                    ) {
+                        navigate(to: .training)
+                    }
                 }
 
-                MenuRow(
-                    icon: "link",
-                    label: "Connect",
-                    isSelected: destination == .connect
-                ) {
-                    navigate(to: .connect)
+                if ReleaseFeatures.activity {
+                    MenuRow(
+                        icon: "chart.bar.fill",
+                        label: "Activity",
+                        isSelected: destination == .activity
+                    ) {
+                        navigate(to: .activity)
+                    }
+                }
+
+                if ReleaseFeatures.devices {
+                    MenuRow(
+                        icon: "applewatch.radiowaves.left.and.right",
+                        label: "Devices",
+                        isSelected: destination == .devices
+                    ) {
+                        navigate(to: .devices)
+                    }
+                }
+
+                if ReleaseFeatures.connect {
+                    MenuRow(
+                        icon: "link",
+                        label: "Connect",
+                        isSelected: destination == .connect
+                    ) {
+                        navigate(to: .connect)
+                    }
                 }
             }
             .padding(.top, 16)

@@ -1,0 +1,14 @@
+# The athlete's lb/kg choice, kept on the account (WeightUnitSync).
+query UserWeightUnit {
+  user {
+    id
+    weightUnit
+  }
+}
+
+mutation SetWeightUnit($unit: WeightUnit!) {
+  updateUser(input: { weightUnit: $unit }) {
+    id
+    weightUnit
+  }
+}

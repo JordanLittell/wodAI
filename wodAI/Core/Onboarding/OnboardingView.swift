@@ -4,8 +4,10 @@
 //
 //  New athletes land here after signing up (ContentView routes on
 //  AuthState.needsProvisioning). One short question per screen under a
-//  progress bar: goal, Apple Health, experience, schedule, gym, equipment,
-//  skill questions, lifts, and a little about them. Each step saves as they go.
+//  progress bar. v1: weight unit, gym, equipment, and a little about them,
+//  then the app. The full flow (ReleaseFeatures.fullOnboarding) adds goal,
+//  Apple Health, experience, schedule, skill questions and lifts, and waits
+//  for the first week to be planned. Each step saves as they go.
 //
 
 import SwiftUI
@@ -68,6 +70,7 @@ struct OnboardingView: View {
     @ViewBuilder
     private var step: some View {
         switch viewModel.flow.current {
+        case .units: UnitsStep(viewModel: viewModel)
         case .goal: GoalStep(viewModel: viewModel)
         case .appleHealth: AppleHealthStep(viewModel: viewModel)
         case .experience: ExperienceStep(viewModel: viewModel)

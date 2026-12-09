@@ -1,0 +1,7 @@
+# Features turned on for this athlete (the side menu shows Training only with TRAINING).
+query UserFeatures {
+  user {
+    id
+    features
+  }
+}

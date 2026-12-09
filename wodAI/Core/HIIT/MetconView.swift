@@ -4,8 +4,9 @@
 //
 //  One metcon: the WOD card, the athlete's stimulus for it (from their
 //  session), the workout's own description folded away, and Start, which runs
-//  the timer and then the completion screen. Opened from a session block (via the
-//  block pager) or a saved workout; there is no feed entry point.
+//  the timer and then the completion screen. Opened from the Workout page's
+//  metcon feed (MetconFeedView), a session block (via the block pager) or a
+//  saved workout.
 
 import SwiftUI
 import UIKit
@@ -17,21 +18,43 @@ struct MetconView: View {
     @State private var searching: HIITLine?
     /// The line number being adjusted; presents LineAdjustSheet.
     @State private var adjusting: LineAdjustTarget?
+    /// The line whose movement page is open (feed only).
+    @State private var viewingMovement: HIITLine?
+    /// The feed's movement page actions; nil elsewhere, where names stay plain.
+    private let movementActions: MetconMovementActions?
+    /// The feed's Previous / Next buttons either side of Start; nil
+    /// elsewhere. Previous shows disabled on the feed's first card.
+    private let onPrevious: (() -> Void)?
+    private let canGoBack: Bool
+    private let onNext: (() -> Void)?
 
     /// Opens a fixed metcon (a session block or a saved workout).
     /// `pieceId` is the session piece it was opened from, if any, so the
     /// result is logged against it. `onCompleted` runs once the result is saved;
     /// `onWorkoutChanged` after a movement swap or line adjustment is saved.
+    /// `initiallySaved` and `analytics` come from where it was opened (the
+    /// Saved list, the feed); see `HIITWorkoutViewModel`.
     init(
         preloaded: HIITWorkoutItem,
         pieceId: Int? = nil,
+        initiallySaved: Bool = false,
+        analytics: MetconAnalyticsContext? = nil,
+        onPrevious: (() -> Void)? = nil,
+        canGoBack: Bool = false,
+        onNext: (() -> Void)? = nil,
         onCompleted: (() -> Void)? = nil,
-        onWorkoutChanged: ((HIITWorkoutItem) -> Void)? = nil
+        onWorkoutChanged: ((HIITWorkoutItem) -> Void)? = nil,
+        movementActions: MetconMovementActions? = nil
     ) {
+        self.movementActions = movementActions
+        self.onPrevious = onPrevious
+        self.canGoBack = canGoBack
+        self.onNext = onNext
         self._viewModel = StateObject(wrappedValue: HIITWorkoutViewModel(
             preloaded: preloaded,
             pieceId: pieceId,
-            advancesAfterCompletion: false,
+            initiallySaved: initiallySaved,
+            analytics: analytics,
             onCompleted: onCompleted,
             onWorkoutChanged: onWorkoutChanged
         ))
@@ -83,6 +106,7 @@ struct MetconView: View {
             if let id = viewModel.currentWorkout?.id {
                 viewModel.fetchIsSaved(workoutId: id)
             }
+            viewModel.trackViewedOnce()
         }
         // Single full-screen cover that swaps between the running timer and the
         // completion screen. Using one cover (instead of two) avoids the SwiftUI
@@ -130,7 +154,8 @@ struct MetconView: View {
                         parts: workout.parts,
                         borderColor: cardBorderColor(for: viewModel.executionState),
                         borderWidth: (viewModel.isExecuting || viewModel.isPaused) ? 1.5 : 1,
-                        swapping: viewModel.canSwap && !viewModel.isEditingPiece ? lineSwapping : nil
+                        swapping: viewModel.canSwap && !viewModel.isEditingPiece ? lineSwapping : nil,
+                        onMovementTap: movementActions == nil ? nil : { viewingMovement = $0 }
                     ) {
                         cornerButton
                     }
@@ -177,6 +202,16 @@ struct MetconView: View {
                 }
             }
             .presentationDetents([.height(280)])
+        }
+        .sheet(item: $viewingMovement) { line in
+            if let movementActions {
+                MovementDetailView(
+                    exerciseId: line.exerciseId,
+                    name: line.name,
+                    setExcluded: movementActions.setExcluded,
+                    onExcluded: { movementActions.excluded(line.exerciseId, line.name) }
+                )
+            }
         }
         // Suggestions are fetched up front so the swap list shows them at once.
         .task(id: viewModel.canSwap) { await viewModel.loadSwapOptions() }
@@ -240,9 +275,18 @@ struct MetconView: View {
     // MARK: - Bottom bar
 
     private var bottomBar: some View {
-        VStack(spacing: 10) {
+        HStack(spacing: 10) {
+            if let onPrevious {
+                feedArrow("chevron.left", label: "Previous", hint: "Shows the metcon before this one",
+                          identifier: "feedPreviousButton", enabled: canGoBack, action: onPrevious)
+            }
             startButton
+            if let onNext {
+                feedArrow("chevron.right", label: "Next", hint: "Shows another metcon",
+                          identifier: "feedNextButton", enabled: true, action: onNext)
+            }
         }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal)
         .padding(.bottom, 20)
         .padding(.top, 12)
@@ -253,6 +297,33 @@ struct MetconView: View {
     }
 
     // MARK: - Action buttons
+
+    /// The feed's Previous / Next: matching icon-only buttons either side of
+    /// Start, as tall as it (the bar's fixedSize) and the same width, so
+    /// Start stays centred.
+    private func feedArrow(
+        _ icon: String,
+        label: String,
+        hint: String,
+        identifier: String,
+        enabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.body.weight(.semibold))
+                .frame(width: 56)
+                .frame(maxHeight: .infinity)
+                .foregroundColor(Color("BrandPrimary"))
+                .background(Color("BrandPrimary").opacity(0.12))
+                .cornerRadius(14)
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
+        .accessibilityLabel(label)
+        .accessibilityHint(hint)
+        .accessibilityIdentifier(identifier)
+    }
 
     private var startButton: some View {
         Button(action: { viewModel.startExecution() }) {
@@ -349,4 +420,12 @@ struct MetconView: View {
     return NavigationStack {
         MetconView(preloaded: workout, pieceId: 1)
     }
+}
+
+/// What the metcon feed lets a movement page do: save an exclusion
+/// (exerciseId, excluded), then move the feed past the movement once one is
+/// saved (exerciseId, name).
+struct MetconMovementActions {
+    let setExcluded: (Int, Bool) async throws -> Void
+    let excluded: (Int, String) -> Void
 }

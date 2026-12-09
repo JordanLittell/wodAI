@@ -7,18 +7,30 @@ import WodAiAPI
 public class GetAvailableTagsQuery: GraphQLQuery {
   public static let operationName: String = "GetAvailableTagsQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "685960889e6e624bbff4055c10428632e4350fca9043bce4ac95ec3c972faef5",
+    operationIdentifier: "d0aebf1ae9975576eb618087798c96f0c84617042188975a7f49380a56ec8d27",
     definition: .init(
-      #"query GetAvailableTagsQuery($selectedTagIds: [Int!]) { availableTags(selectedTagIds: $selectedTagIds) { __typename id name description category count } }"#
+      #"query GetAvailableTagsQuery($selectedTagIds: [Int!], $exerciseIds: [Int!], $metconFormat: MetconFormat) { availableTags( selectedTagIds: $selectedTagIds exerciseIds: $exerciseIds metconFormat: $metconFormat ) { __typename id name description category count } }"#
     ))
 
   public var selectedTagIds: GraphQLNullable<[Int]>
+  public var exerciseIds: GraphQLNullable<[Int]>
+  public var metconFormat: GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>>
 
-  public init(selectedTagIds: GraphQLNullable<[Int]>) {
+  public init(
+    selectedTagIds: GraphQLNullable<[Int]>,
+    exerciseIds: GraphQLNullable<[Int]>,
+    metconFormat: GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>>
+  ) {
     self.selectedTagIds = selectedTagIds
+    self.exerciseIds = exerciseIds
+    self.metconFormat = metconFormat
   }
 
-  public var __variables: Variables? { ["selectedTagIds": selectedTagIds] }
+  public var __variables: Variables? { [
+    "selectedTagIds": selectedTagIds,
+    "exerciseIds": exerciseIds,
+    "metconFormat": metconFormat
+  ] }
 
   public struct Data: WodAiAPI.SelectionSet {
     public let __data: DataDict
@@ -26,7 +38,11 @@ public class GetAvailableTagsQuery: GraphQLQuery {
 
     public static var __parentType: any ApolloAPI.ParentType { WodAiAPI.Objects.Query }
     public static var __selections: [ApolloAPI.Selection] { [
-      .field("availableTags", [AvailableTag].self, arguments: ["selectedTagIds": .variable("selectedTagIds")]),
+      .field("availableTags", [AvailableTag].self, arguments: [
+        "selectedTagIds": .variable("selectedTagIds"),
+        "exerciseIds": .variable("exerciseIds"),
+        "metconFormat": .variable("metconFormat")
+      ]),
     ] }
 
     public var availableTags: [AvailableTag] { __data["availableTags"] }

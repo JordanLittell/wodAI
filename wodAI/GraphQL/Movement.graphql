@@ -1,0 +1,10 @@
+query MovementQuery($id: Int!) {
+  movement(id: $id) {
+    id
+    name
+    description
+    muscleGroups
+    videoUrl
+    excluded
+  }
+}

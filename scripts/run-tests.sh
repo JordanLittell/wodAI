@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the unit tests and the week-navigation UI test on an iOS Simulator.
+# Runs the unit tests and the week-navigation and metcon-feed UI tests on an iOS Simulator.
 # CI (.github/workflows/ios-tests.yml) runs exactly this.
 #
 #   scripts/run-tests.sh                    # newest available iPhone simulator
@@ -45,6 +45,7 @@ xcodebuild test \
   -destination "platform=iOS Simulator,name=$SIMULATOR,OS=latest" \
   -only-testing:wodAITests \
   -only-testing:wodAIUITests/WeekNavigationUITests \
+  -only-testing:wodAIUITests/MetconFeedUITests \
   -skip-testing:wodAITests/ZZRenderStatCards \
   -parallel-testing-enabled NO \
   -resultBundlePath "$RESULTS" \

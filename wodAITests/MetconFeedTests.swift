@@ -1,0 +1,726 @@
+//
+//  MetconFeedTests.swift
+//  wodAITests
+//
+//  The Workout page's metcon feed: paging through the catalog in a shuffled
+//  order without repeats, filters, the end of a pass, and its events.
+//
+
+import Foundation
+import Testing
+@testable import wodAI
+
+/// A fake catalog of `count` workouts, `pageSize` per page, recording calls.
+@MainActor
+private final class FakeCatalog {
+    var workouts: [HIITWorkoutItem]
+    var pageCalls: [(page: Int, filter: FeedFilter)] = []
+    /// Movements per workout id: every workout has 100; even ones also 200.
+    func movementIds(_ id: Int) -> [Int] { id.isMultiple(of: 2) ? [100, 200] : [100] }
+    var failPages = Set<Int>()
+    /// Excluded movement ids; pages leave their workouts out, like the server.
+    var excluded = Set<Int>()
+    var exclusionCalls: [(id: Int, excluded: Bool)] = []
+    var failExclusion = false
+    let pageSize: Int
+
+    init(count: Int, pageSize: Int = MetconFeedViewModel.pageSize, format: (Int) -> FeedFormat = { $0.isMultiple(of: 2) ? .amrap : .emom }) {
+        self.pageSize = pageSize
+        workouts = (1...max(count, 1)).prefix(count).map { n in
+            HIITWorkoutItem(
+                id: n, format: nil, displayText: "W\(n)", stimulus: "", constraintType: "time",
+                constraintMagnitude: 600, timeCap: nil, timingScheme: nil,
+                tags: [HIITWorkoutTag(id: n.isMultiple(of: 2) ? 1 : 2, name: n.isMultiple(of: 2) ? "short" : "medium")],
+                lines: (n.isMultiple(of: 2) ? [100, 200] : [100]).enumerated().map { line, exerciseId in
+                    HIITLine(line: line, partId: nil, exerciseId: exerciseId, name: "M\(exerciseId)", patterns: "",
+                             amount: 10, amountUnit: "reps", max: false, load: nil, loadUnit: nil)
+                },
+                metconFormat: format(n)
+            )
+        }
+    }
+
+    var api: MetconFeedAPI {
+        MetconFeedAPI(
+            loadPage: { [unowned self] page, _, filter in
+                pageCalls.append((page, filter))
+                if failPages.contains(page) { throw GraphQLCallError(message: "down", code: nil) }
+                let matching = workouts.filter { w in
+                    filter.tagIds.allSatisfy { id in w.tags.contains { $0.id == id } }
+                        && (filter.format == nil || w.metconFormat == filter.format)
+                        && filter.exerciseIds.allSatisfy { movementIds(w.id).contains($0) }
+                        && excluded.isDisjoint(with: movementIds(w.id))
+                }
+                let pages = Int((Double(matching.count) / Double(pageSize)).rounded(.up))
+                let start = (page - 1) * pageSize
+                let slice = start < matching.count ? Array(matching[start..<min(start + pageSize, matching.count)]) : []
+                return MetconFeedPage(items: slice, totalPages: pages)
+            },
+            // Duration's tags; "long" isn't in the catalog, "medium" leaves none.
+            loadTagCatalog: { ["short": 1, "medium": 2] },
+            tagCounts: { _ in ["short": 5] },
+            // For Time and the rest leave none.
+            formatCounts: { _ in [.amrap: 5, .emom: 5] },
+            searchMovements: { filter, search in
+                [FeedMovement(id: 100, name: "Burpees", count: 9), FeedMovement(id: 200, name: "Thrusters", count: 4)]
+                    .filter { !filter.exerciseIds.contains($0.id) }
+                    .filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+            },
+            setMovementExcluded: { [unowned self] id, isExcluded in
+                if failExclusion { throw GraphQLCallError(message: "down", code: nil) }
+                exclusionCalls.append((id, isExcluded))
+                if isExcluded { excluded.insert(id) } else { excluded.remove(id) }
+            }
+        )
+    }
+}
+
+/// Holds one page's response until `open()`, so a test can act while it's loading.
+@MainActor
+private final class PageGate {
+    let page: Int
+    private(set) var waiting = false
+    private var release: CheckedContinuation<Void, Never>?
+    private var used = false
+
+    init(page: Int) { self.page = page }
+
+    func api(_ base: MetconFeedAPI) -> MetconFeedAPI {
+        var api = base
+        api.loadPage = { [unowned self] page, limit, filter in
+            if page == self.page, !self.used {
+                self.used = true
+                self.waiting = true
+                await withCheckedContinuation { self.release = $0 }
+            }
+            return try await base.loadPage(page, limit, filter)
+        }
+        return api
+    }
+
+    func open() {
+        release?.resume()
+        release = nil
+    }
+}
+
+/// Lets other main-actor tasks run until `condition` holds.
+@MainActor
+private func settle(until condition: () -> Bool) async {
+    for _ in 0..<1000 where !condition() { await Task.yield() }
+}
+
+@MainActor
+struct MetconFeedTests {
+    /// Pages in a fixed order and no shuffling within a page, so tests read plainly.
+    private func feed(_ catalog: FakeCatalog, pageOrder: [Int]? = nil, track: @escaping (AnalyticsEvent) -> Void = { _ in }, now: @escaping () -> Date = Date.init) -> MetconFeedViewModel {
+        MetconFeedViewModel(
+            api: catalog.api,
+            track: track,
+            shuffle: { pages in pageOrder ?? pages },
+            shuffleItems: { $0 },
+            now: now
+        )
+    }
+
+    @Test func opensOnTheFirstShuffledPage() async {
+        let catalog = FakeCatalog(count: 60)
+        let model = feed(catalog, pageOrder: [3, 1, 2])
+        await model.start()
+        #expect(model.phase == .showing)
+        #expect(model.current?.id == 51)
+        // Page 1 is fetched once to learn the count, then page 3 for its turn.
+        #expect(catalog.pageCalls.map(\.page) == [1, 3])
+    }
+
+    @Test func cyclesEveryWorkoutOnceThenFinishes() async {
+        let catalog = FakeCatalog(count: 30)
+        let model = feed(catalog)
+        await model.start()
+        var seen = [model.current!.id]
+        while model.phase == .showing {
+            await model.next()
+            if let id = model.current?.id { seen.append(id) }
+        }
+        #expect(model.phase == .finished)
+        #expect(seen == Array(1...30))
+        // Page 1 came from the stash, never fetched twice.
+        #expect(catalog.pageCalls.map(\.page) == [1, 2])
+    }
+
+    @Test func previousGoesBackAndReturnsFromTheEnd() async {
+        let catalog = FakeCatalog(count: 2)
+        let model = feed(catalog)
+        await model.start()
+        await model.next()
+        #expect(model.current?.id == 2)
+        model.previous()
+        #expect(model.current?.id == 1)
+        await model.next()
+        await model.next()
+        #expect(model.phase == .finished)
+        model.previous()
+        #expect(model.current?.id == 2)
+    }
+
+    @Test func nextAtTheEndStartsANewPass() async {
+        let catalog = FakeCatalog(count: 1)
+        let model = feed(catalog)
+        await model.start()
+        await model.next()
+        #expect(model.phase == .finished)
+        await model.next()
+        #expect(model.phase == .showing)
+        #expect(model.current?.id == 1)
+    }
+
+    @Test func aFormatFilterRestartsWithTheFormatNotATag() async {
+        let catalog = FakeCatalog(count: 10)
+        var events: [AnalyticsEvent] = []
+        let model = feed(catalog, track: { events.append($0) })
+        await model.start()
+        let amrap = ResolvedFilterOption(option: FilterOption(format: .amrap))
+        await model.setFilter(.format, to: amrap)
+        #expect(catalog.pageCalls.last?.filter.format == .amrap)
+        #expect(catalog.pageCalls.last?.filter.tagIds == [])
+        #expect(model.current?.id == 2)
+        #expect(model.index == 0)
+        #expect(events.contains(.feedFilterChanged(filterTags: ["amrap"], movementIds: [])))
+        #expect(model.analyticsContext.filterTags == ["amrap"])
+    }
+
+    @Test func formatAndDurationCombine() async {
+        let catalog = FakeCatalog(count: 10)
+        let model = feed(catalog)
+        await model.start()
+        await model.setFilter(.format, to: ResolvedFilterOption(option: FilterOption(format: .amrap)))
+        let short = ResolvedFilterOption(option: FilterOption(tagName: "short", label: "Under 8 min"), tagId: 1)
+        await model.setFilter(.duration, to: short)
+        #expect(catalog.pageCalls.last?.filter == FeedFilter(tagIds: [1], exerciseIds: [], format: .amrap))
+        #expect(model.analyticsContext.filterTags == ["amrap", "short"])
+    }
+
+    @Test func movementsAreANDedAndRemovable() async {
+        let catalog = FakeCatalog(count: 6)
+        var events: [AnalyticsEvent] = []
+        let model = feed(catalog, track: { events.append($0) })
+        await model.start()
+
+        let offered = try? await model.searchMovements("")
+        #expect(offered?.map(\.id) == [100, 200])
+
+        await model.addMovement(FeedMovement(id: 100, name: "Burpees"))
+        await model.addMovement(FeedMovement(id: 200, name: "Thrusters", count: 4))
+        #expect(model.movements.map(\.name) == ["Burpees", "Thrusters"])
+        #expect(model.movements.allSatisfy { $0.count == nil })
+        #expect(catalog.pageCalls.last?.filter.exerciseIds == [100, 200])
+        #expect(model.current?.id == 2)
+        #expect(events.last == .feedFilterChanged(filterTags: [], movementIds: [100, 200]))
+        #expect(model.analyticsContext.filterMovementIds == [100, 200])
+        // Picked ones aren't offered again.
+        #expect((try? await model.searchMovements(""))?.isEmpty == true)
+
+        // Adding a pick twice changes nothing.
+        let calls = catalog.pageCalls.count
+        await model.addMovement(FeedMovement(id: 100, name: "Burpees"))
+        #expect(catalog.pageCalls.count == calls)
+
+        await model.removeMovement(FeedMovement(id: 200, name: "Thrusters"))
+        #expect(model.movements.map(\.id) == [100])
+        #expect(catalog.pageCalls.last?.filter.exerciseIds == [100])
+        #expect(model.current?.id == 1)
+
+        await model.clearFilters()
+        #expect(model.movements.isEmpty)
+        #expect(!model.hasFilters)
+    }
+
+    @Test func excludingAMovementDropsItsWorkoutsAndShowsTheNext() async {
+        let catalog = FakeCatalog(count: 6)
+        var events: [AnalyticsEvent] = []
+        let model = feed(catalog, track: { events.append($0) })
+        await model.start()
+        await model.next()
+        await model.next()
+        #expect(model.current?.id == 3)
+        try? await model.setMovementExcluded(200, true)
+        await model.movementExcluded(200, name: "Thrusters")
+        // 2, 4 and 6 have Thrusters: 1 stays behind, 3 (no Thrusters) stays current.
+        #expect(model.items.map(\.id) == [1, 3, 5])
+        #expect(model.current?.id == 3)
+        #expect(model.lastExcluded == FeedMovement(id: 200, name: "Thrusters"))
+        #expect(events.contains(.movementExcluded(exerciseId: 200, source: "metcon_feed")))
+    }
+
+    @Test func excludingTheCurrentCardsMovementMovesToTheNext() async {
+        let catalog = FakeCatalog(count: 6)
+        let model = feed(catalog)
+        await model.start()
+        await model.next()
+        #expect(model.current?.id == 2)
+        await model.movementExcluded(200, name: "Thrusters")
+        #expect(model.current?.id == 3)
+        #expect(model.index == 1)
+    }
+
+    @Test func excludingWhatEveryWorkoutHasEmptiesTheFeed() async {
+        let catalog = FakeCatalog(count: 3)
+        let model = feed(catalog)
+        await model.start()
+        await model.movementExcluded(100, name: "Burpees")
+        #expect(model.phase == .empty)
+    }
+
+    @Test func excludingAPickedMovementDropsThePickAndStartsOver() async {
+        let catalog = FakeCatalog(count: 6)
+        let model = feed(catalog)
+        await model.start()
+        await model.addMovement(FeedMovement(id: 200, name: "Thrusters"))
+        try? await model.setMovementExcluded(200, true)
+        await model.movementExcluded(200, name: "Thrusters")
+        #expect(model.movements.isEmpty)
+        #expect(catalog.pageCalls.last?.filter.exerciseIds == [])
+        #expect(model.items.map(\.id) == [1, 3, 5])
+    }
+
+    @Test func undoLiftsTheExclusion() async {
+        let catalog = FakeCatalog(count: 4)
+        let model = feed(catalog)
+        await model.start()
+        try? await model.setMovementExcluded(200, true)
+        await model.movementExcluded(200, name: "Thrusters")
+        await model.undoExclude()
+        #expect(catalog.exclusionCalls.map(\.excluded) == [true, false])
+        #expect(catalog.excluded.isEmpty)
+        #expect(model.lastExcluded == nil)
+        #expect(model.exclusionError == nil)
+    }
+
+    @Test func aFailedUndoSaysSo() async {
+        let catalog = FakeCatalog(count: 4)
+        let model = feed(catalog)
+        await model.start()
+        await model.movementExcluded(200, name: "Thrusters")
+        catalog.failExclusion = true
+        await model.undoExclude()
+        #expect(model.exclusionError != nil)
+    }
+
+    @Test func noMatchesIsEmpty() async {
+        let catalog = FakeCatalog(count: 4, format: { _ in .emom })
+        let model = feed(catalog)
+        await model.start()
+        let forTime = ResolvedFilterOption(option: FilterOption(format: .forTime))
+        await model.setFilter(.format, to: forTime)
+        #expect(model.phase == .empty)
+        await model.clearFilters()
+        #expect(model.phase == .showing)
+    }
+
+    @Test func aFailedFirstPageShowsTheError() async {
+        let catalog = FakeCatalog(count: 4)
+        catalog.failPages = [1]
+        let model = feed(catalog)
+        await model.start()
+        #expect(model.phase == .failed("down"))
+        catalog.failPages = []
+        await model.restart()
+        #expect(model.phase == .showing)
+    }
+
+    @Test func aFailedShuffledPageStopsInsteadOfRetrying() async {
+        let catalog = FakeCatalog(count: 60)
+        catalog.failPages = [3]
+        let model = feed(catalog, pageOrder: [3, 1, 2])
+        await model.start()
+        #expect(model.phase == .failed("down"))
+        #expect(catalog.pageCalls.map(\.page) == [1, 3])
+        catalog.failPages = []
+        await model.restart()
+        #expect(model.phase == .showing)
+        #expect(model.current?.id == 51)
+    }
+
+    @Test func nextWaitsForThePageAlreadyLoading() async {
+        let catalog = FakeCatalog(count: 4, pageSize: 2)
+        let gate = PageGate(page: 2)
+        let model = MetconFeedViewModel(api: gate.api(catalog.api), track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        // Moving to the page's last card prefetches page 2, which hangs.
+        let first = Task { await model.next() }
+        await settle { gate.waiting }
+        #expect(model.current?.id == 2)
+        // Next on the last loaded card, while page 2 is still on its way.
+        let second = Task { await model.next() }
+        await settle { false }
+        #expect(model.phase == .showing)
+        gate.open()
+        await first.value
+        await second.value
+        #expect(model.phase == .showing)
+        #expect(model.current?.id == 3)
+    }
+
+    @Test func aTapFromBeforeAFilterChangeDoesNotAdvanceTheNewFeed() async {
+        let catalog = FakeCatalog(count: 4, pageSize: 2)
+        let gate = PageGate(page: 2)
+        let model = MetconFeedViewModel(api: gate.api(catalog.api), track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        // Moving to id 2 prefetches page 2, which hangs.
+        let first = Task { await model.next() }
+        await settle { gate.waiting }
+        let late = Task { await model.next() }
+        await settle { false }
+        let amrap = ResolvedFilterOption(option: FilterOption(format: .amrap))
+        await model.setFilter(.format, to: amrap)
+        #expect(model.index == 0)
+        gate.open()
+        await first.value
+        await late.value
+        #expect(model.index == 0)
+        #expect(model.current?.id == 2)
+    }
+
+    /// The catalog's API with page 1's next read held until `release()`.
+    private func holdingPageOne(_ catalog: FakeCatalog) -> (api: MetconFeedAPI, hold: () -> Void, waiting: () -> Bool, release: () -> Void) {
+        var api = catalog.api
+        let base = api.loadPage
+        var armed = false
+        var held: CheckedContinuation<Void, Never>?
+        api.loadPage = { page, limit, filter in
+            if page == 1, armed {
+                armed = false
+                await withCheckedContinuation { held = $0 }
+            }
+            return try await base(page, limit, filter)
+        }
+        return (api, { armed = true }, { held != nil }, { held?.resume(); held = nil })
+    }
+
+    @Test func nextWaitsForTheQueueAnExclusionIsRebuilding() async {
+        // Pages of 4; page 1 (1-4) is loaded, 2 and 3 aren't. Excluding Thrusters
+        // (the even workouts) leaves 1 and 3 loaded while page 1 is re-read.
+        let catalog = FakeCatalog(count: 12, pageSize: 4)
+        let held = holdingPageOne(catalog)
+        let model = MetconFeedViewModel(api: held.api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        try? await model.setMovementExcluded(200, true)
+        held.hold()
+        let exclusion = Task { await model.movementExcluded(200, name: "Thrusters") }
+        await settle { held.waiting() }
+        await model.next() // to 3, already loaded
+        #expect(model.current?.id == 3)
+        let tap = Task { await model.next() } // the last loaded card: must wait, not finish
+        await settle { false }
+        #expect(model.phase == .showing)
+        held.release()
+        await exclusion.value
+        await tap.value
+        #expect(model.phase == .showing)
+        #expect(model.current?.id == 5)
+    }
+
+    @Test func aFilterChangeDuringAnExclusionKeepsTheNewFeed() async {
+        let catalog = FakeCatalog(count: 12, pageSize: 4)
+        let held = holdingPageOne(catalog)
+        let model = MetconFeedViewModel(api: held.api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        try? await model.setMovementExcluded(200, true)
+        held.hold()
+        let exclusion = Task { await model.movementExcluded(200, name: "Thrusters") }
+        await settle { held.waiting() }
+        await model.setFilter(.format, to: ResolvedFilterOption(option: FilterOption(format: .emom)))
+        #expect(model.phase == .showing)
+        held.release()
+        await exclusion.value
+        // The older exclusion must not end or empty the new pass.
+        #expect(model.phase == .showing)
+        #expect(model.current != nil)
+    }
+
+    @Test func excludingRenumbersThePagesSoNothingIsSkipped() async {
+        // Page 1 is 1-4. Excluding Thrusters (every even workout) moves 5 and 7
+        // onto the server's page 1, which the feed already used.
+        let catalog = FakeCatalog(count: 8, pageSize: 4)
+        let model = feed(catalog)
+        await model.start()
+        try? await model.setMovementExcluded(200, true)
+        await model.movementExcluded(200, name: "Thrusters")
+        var seen = [model.current!.id]
+        while model.phase == .showing {
+            await model.next()
+            if let id = model.current?.id { seen.append(id) }
+        }
+        #expect(model.phase == .finished)
+        #expect(seen == [1, 3, 5, 7])
+    }
+
+    @Test func excludingWithNoConnectionStopsInsteadOfRetrying() async {
+        let catalog = FakeCatalog(count: 8, pageSize: 4)
+        catalog.failPages = [2]
+        let model = feed(catalog)
+        await model.start()
+        // Page 2's prefetches fail quietly; page 1's cards still show.
+        for _ in 0..<3 { await model.next() }
+        #expect(model.current?.id == 4)
+        catalog.failPages = [1, 2]
+        let calls = catalog.pageCalls.count
+        await model.movementExcluded(200, name: "Thrusters")
+        // 1 and 3 stay behind the current card; nothing after it can load.
+        #expect(model.phase == .failed("down"))
+        #expect(catalog.pageCalls.count - calls == 2)
+    }
+
+    @Test func theFilterBarLoadsAsOne() async {
+        let catalog = FakeCatalog(count: 4)
+        let model = feed(catalog)
+        #expect(model.filterBarState == .loading)
+        #expect(model.filterOptions.isEmpty)
+        await model.start()
+        #expect(model.filterBarState == .ready)
+        #expect(Set(model.filterOptions.keys) == [.format, .duration])
+    }
+
+    @Test func filtersThatFailedToLoadAreTriedAgain() async {
+        let catalog = FakeCatalog(count: 4)
+        var catalogDown = true
+        var catalogCalls = 0
+        var api = catalog.api
+        let base = api.loadTagCatalog
+        api.loadTagCatalog = {
+            catalogCalls += 1
+            if catalogDown { throw GraphQLCallError(message: "down", code: nil) }
+            return try await base()
+        }
+        let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        #expect(model.phase == .showing)
+        #expect(model.filterBarState == .unavailable)
+        #expect(model.filterOptions.isEmpty)
+
+        // Appearing again retries, and so does the bar's Retry chip.
+        await model.start()
+        #expect(model.filterBarState == .unavailable)
+        catalogDown = false
+        await model.retryFilters()
+        #expect(model.filterBarState == .ready)
+        #expect(model.filterOptions[.format] != nil)
+        #expect(catalogCalls == 3)
+
+        // Loaded once, it isn't asked for again.
+        await model.restart()
+        #expect(catalogCalls == 3)
+    }
+
+    @Test func startingOverRetriesFiltersThatFailed() async {
+        let catalog = FakeCatalog(count: 4)
+        var catalogDown = true
+        var api = catalog.api
+        let base = api.loadTagCatalog
+        api.loadTagCatalog = {
+            if catalogDown { throw GraphQLCallError(message: "down", code: nil) }
+            return try await base()
+        }
+        let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        #expect(model.filterBarState == .unavailable)
+        catalogDown = false
+        await model.restart()
+        #expect(model.filterBarState == .ready)
+    }
+
+    @Test func filterOptionsLeaveOutWhatYieldsNothingOrTheCatalogLacks() async {
+        let catalog = FakeCatalog(count: 4)
+        let model = feed(catalog)
+        await model.start()
+        // Formats come from their counts, in menu order; the rest count 0.
+        #expect(model.filterOptions[.format]?.map(\.option.format) == [.amrap, .emom])
+        // medium is in the catalog but counts 0; long isn't in the catalog.
+        #expect(model.filterOptions[.duration]?.map(\.option.tagName) == ["short"])
+    }
+
+    @Test func formatCountsThatFailOfferRetryNotAnEmptyMenu() async {
+        let catalog = FakeCatalog(count: 4)
+        var api = catalog.api
+        var down = true
+        let base = api.formatCounts
+        api.formatCounts = { filter in
+            if down { throw GraphQLCallError(message: "down", code: nil) }
+            return try await base(filter)
+        }
+        let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        #expect(model.phase == .showing)
+        #expect(model.filterBarState == .unavailable)
+        down = false
+        await model.retryFilters()
+        #expect(model.filterBarState == .ready)
+        #expect(model.filterOptions[.format]?.map(\.option.format) == [.amrap, .emom])
+    }
+
+    @Test func formatsAreCountedWithoutTheirOwnPick() async {
+        let catalog = FakeCatalog(count: 4)
+        var api = catalog.api
+        var contexts: [FeedFilter] = []
+        let base = api.formatCounts
+        api.formatCounts = { filter in
+            contexts.append(filter)
+            return try await base(filter)
+        }
+        let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        await model.setFilter(.format, to: ResolvedFilterOption(option: FilterOption(format: .emom)))
+        #expect(contexts.last?.format == nil)
+        // The picked format stays offered, so its chip keeps its label.
+        #expect(model.filterOptions[.format]?.contains { $0.option.format == .emom } == true)
+    }
+
+    @Test func skippingSendsTheCardsTimeAndPosition() async {
+        let catalog = FakeCatalog(count: 3)
+        var events: [AnalyticsEvent] = []
+        var clock = Date(timeIntervalSince1970: 0)
+        let model = feed(catalog, track: { events.append($0) }, now: { clock })
+        await model.start()
+        clock = clock.addingTimeInterval(7)
+        await model.next()
+        guard case let .metconSkipped(info, seconds)? = events.last else {
+            Issue.record("no skip event"); return
+        }
+        #expect(info.workoutId == 1)
+        #expect(info.position == 0)
+        #expect(info.source == "feed")
+        #expect(seconds == 7)
+        #expect(model.analyticsContext.position == 1)
+    }
+}
+
+struct MetconEventTests {
+    private let info = MetconEventInfo(workoutId: 7, format: "AMRAP 12", tags: ["amrap"], source: "feed", position: 2, filterTags: ["amrap"])
+
+    @Test func names() {
+        #expect(AnalyticsEvent.metconViewed(info).name == "metcon_viewed")
+        #expect(AnalyticsEvent.metconSkipped(info, secondsOnCard: 3).name == "metcon_skipped")
+        #expect(AnalyticsEvent.metconSaved(info, saved: true).name == "metcon_saved")
+        #expect(AnalyticsEvent.metconSaved(info, saved: false).name == "metcon_unsaved")
+        #expect(AnalyticsEvent.metconStarted(info).name == "metcon_started")
+        #expect(AnalyticsEvent.metconCompleted(info, durationSeconds: nil, rpe: nil, withScore: false).name == "metcon_completed")
+        #expect(AnalyticsEvent.feedFilterChanged(filterTags: [], movementIds: []).name == "feed_filter_changed")
+    }
+
+    @Test func properties() {
+        #expect(AnalyticsEvent.metconSkipped(info, secondsOnCard: 3).properties == [
+            "workout_id": 7, "format": "AMRAP 12", "tags": ["amrap"], "source": "feed",
+            "feed_position": 2, "filter_tags": ["amrap"], "filter_movement_ids": [Int](), "seconds_on_card": 3,
+        ])
+        let saved = MetconEventInfo(workoutId: 7, format: nil, tags: [], source: "saved")
+        #expect(AnalyticsEvent.metconCompleted(saved, durationSeconds: 300, rpe: 8, withScore: true).properties == [
+            "workout_id": 7, "tags": [String](), "source": "saved", "filter_tags": [String](), "filter_movement_ids": [Int](),
+            "duration_seconds": 300, "rpe": 8, "with_score": true,
+        ])
+    }
+}
+
+@MainActor
+struct AccountProfileTests {
+    @Test func usernameRuleMatchesTheServer() {
+        #expect(AccountProfileViewModel.usernameProblem("ada_l.1") == nil)
+        #expect(AccountProfileViewModel.usernameProblem("  Ada ") == nil)
+        #expect(AccountProfileViewModel.usernameProblem("") == nil)
+        #expect(AccountProfileViewModel.usernameProblem("ab") != nil)
+        #expect(AccountProfileViewModel.usernameProblem("has space") != nil)
+        #expect(AccountProfileViewModel.usernameProblem("dash-name") != nil)
+        #expect(AccountProfileViewModel.usernameProblem(String(repeating: "a", count: 21)) != nil)
+    }
+
+    @Test func savesNormalizedAndShowsATakenUsernameOnTheField() async {
+        var sent: AccountProfile?
+        var taken = true
+        let model = AccountProfileViewModel(api: AccountProfileAPI(
+            load: { AccountProfile(firstName: "Ada", lastName: "L", username: "", email: "a@x.com") },
+            save: { profile in
+                sent = profile
+                if taken { throw GraphQLCallError(message: "That username is taken.", code: "USERNAME_TAKEN") }
+                return profile
+            },
+            deleteAccount: { _ in },
+            requestAppleCode: { .unavailable }
+        ))
+        await model.load()
+        #expect(!model.canSave)
+        model.draft.username = " Ada_L "
+        #expect(model.canSave)
+        await model.save()
+        #expect(sent?.username == "ada_l")
+        #expect(model.usernameError == "That username is taken.")
+        #expect(model.errorMessage == nil)
+        taken = false
+        await model.save()
+        #expect(model.usernameError == nil)
+        #expect(model.didSave)
+        #expect(!model.hasChanges)
+    }
+
+    @Test func appleAccountSendsAFreshCodeWhenDeleting() async {
+        var sent: [String?] = []
+        let model = AccountProfileViewModel(api: AccountProfileAPI(
+            load: { AccountProfile(firstName: "", lastName: "", username: "", email: "", signedInWithApple: true) },
+            save: { $0 },
+            deleteAccount: { sent.append($0) },
+            requestAppleCode: { .code("apple-code") }
+        ))
+        await model.load()
+        #expect(await model.deleteAccount())
+        #expect(sent == ["apple-code"])
+    }
+
+    @Test func closingApplesSheetCancelsTheDelete() async {
+        var deleted = false
+        let model = AccountProfileViewModel(api: AccountProfileAPI(
+            load: { AccountProfile(firstName: "", lastName: "", username: "", email: "", signedInWithApple: true) },
+            save: { $0 },
+            deleteAccount: { _ in deleted = true },
+            requestAppleCode: { .canceled }
+        ))
+        await model.load()
+        #expect(await model.deleteAccount() == false)
+        #expect(!deleted)
+        #expect(model.errorMessage == nil)
+    }
+
+    @Test func appleAccountStillDeletesWithoutACode() async {
+        var sent: [String?] = ["unset"]
+        let model = AccountProfileViewModel(api: AccountProfileAPI(
+            load: { AccountProfile(firstName: "", lastName: "", username: "", email: "", signedInWithApple: true) },
+            save: { $0 },
+            deleteAccount: { sent = [$0] },
+            requestAppleCode: { .unavailable }
+        ))
+        await model.load()
+        #expect(await model.deleteAccount())
+        #expect(sent == [nil])
+    }
+
+    @Test func otherAccountsNeverAskApple() async {
+        var asked = false
+        let model = AccountProfileViewModel(api: AccountProfileAPI(
+            load: { AccountProfile(firstName: "", lastName: "", username: "", email: "") },
+            save: { $0 },
+            deleteAccount: { _ in },
+            requestAppleCode: { asked = true; return .canceled }
+        ))
+        await model.load()
+        #expect(await model.deleteAccount())
+        #expect(!asked)
+    }
+
+    @Test func deleteReportsFailure() async {
+        let model = AccountProfileViewModel(api: AccountProfileAPI(
+            load: { AccountProfile(firstName: "", lastName: "", username: "", email: "") },
+            save: { $0 },
+            deleteAccount: { _ in throw GraphQLCallError(message: "nope", code: nil) },
+            requestAppleCode: { .unavailable }
+        ))
+        #expect(await model.deleteAccount() == false)
+        #expect(model.errorMessage != nil)
+    }
+}

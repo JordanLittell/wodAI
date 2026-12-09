@@ -13,6 +13,7 @@ public struct UpdateUserInput: InputObject {
   public init(
     firstName: GraphQLNullable<String> = nil,
     lastName: GraphQLNullable<String> = nil,
+    username: GraphQLNullable<String> = nil,
     email: GraphQLNullable<String> = nil,
     age: GraphQLNullable<Int> = nil,
     gender: GraphQLNullable<GraphQLEnum<WodAiAPI.Gender>> = nil,
@@ -25,11 +26,13 @@ public struct UpdateUserInput: InputObject {
     sessionLengthMinutes: GraphQLNullable<Int> = nil,
     restDays: GraphQLNullable<[GraphQLEnum<WodAiAPI.RestDay>]> = nil,
     primaryGoal: GraphQLNullable<GraphQLEnum<WodAiAPI.TrainingGoal>> = nil,
-    trainingYears: GraphQLNullable<Int> = nil
+    trainingYears: GraphQLNullable<Int> = nil,
+    weightUnit: GraphQLNullable<GraphQLEnum<WodAiAPI.WeightUnit>> = nil
   ) {
     __data = InputDict([
       "firstName": firstName,
       "lastName": lastName,
+      "username": username,
       "email": email,
       "age": age,
       "gender": gender,
@@ -42,7 +45,8 @@ public struct UpdateUserInput: InputObject {
       "sessionLengthMinutes": sessionLengthMinutes,
       "restDays": restDays,
       "primaryGoal": primaryGoal,
-      "trainingYears": trainingYears
+      "trainingYears": trainingYears,
+      "weightUnit": weightUnit
     ])
   }
 
@@ -54,6 +58,11 @@ public struct UpdateUserInput: InputObject {
   public var lastName: GraphQLNullable<String> {
     get { __data["lastName"] }
     set { __data["lastName"] = newValue }
+  }
+
+  public var username: GraphQLNullable<String> {
+    get { __data["username"] }
+    set { __data["username"] = newValue }
   }
 
   public var email: GraphQLNullable<String> {
@@ -119,5 +128,10 @@ public struct UpdateUserInput: InputObject {
   public var trainingYears: GraphQLNullable<Int> {
     get { __data["trainingYears"] }
     set { __data["trainingYears"] = newValue }
+  }
+
+  public var weightUnit: GraphQLNullable<GraphQLEnum<WodAiAPI.WeightUnit>> {
+    get { __data["weightUnit"] }
+    set { __data["weightUnit"] = newValue }
   }
 }
