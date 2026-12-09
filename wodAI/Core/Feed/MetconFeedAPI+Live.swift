@@ -34,16 +34,12 @@ extension MetconFeedAPI {
                 exerciseIds: list(filter.exerciseIds),
                 metconFormat: format(filter.format)
             )
-            guard let tags = try? await GraphQLCall.fetch(query, operation: "GetAvailableTags").availableTags else {
-                return [:]
-            }
+            let tags = try await GraphQLCall.fetch(query, operation: "GetAvailableTags").availableTags
             return Dictionary(tags.map { ($0.name, $0.count) }, uniquingKeysWith: { first, _ in first })
         },
         formatCounts: { filter in
             let query = AvailableFormatsQuery(tagIds: list(filter.tagIds), exerciseIds: list(filter.exerciseIds))
-            guard let formats = try? await GraphQLCall.fetch(query, operation: "AvailableFormats").availableFormats else {
-                return [:]
-            }
+            let formats = try await GraphQLCall.fetch(query, operation: "AvailableFormats").availableFormats
             // A format this app doesn't know yet is left out of the menu.
             let known = formats.compactMap { facet in FeedFormat(rawValue: facet.format.rawValue).map { ($0, facet.count) } }
             return Dictionary(known, uniquingKeysWith: { first, _ in first })

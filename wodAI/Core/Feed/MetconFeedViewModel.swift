@@ -56,11 +56,13 @@ struct MetconFeedAPI {
     /// Backend tag name -> id, for the filter options' names.
     var loadTagCatalog: () async throws -> [String: Int]
     /// Tag name -> how many workouts it would leave, on top of `filter`.
-    /// A name missing from the result leaves none.
-    var tagCounts: (_ filter: FeedFilter) async -> [String: Int]
+    /// A name missing from the result leaves none. Throws when the counts
+    /// can't be read, which is not the same as none.
+    var tagCounts: (_ filter: FeedFilter) async throws -> [String: Int]
     /// Format -> how many workouts it would leave, on top of `filter` (whose
     /// own format is ignored). A format missing from the result leaves none.
-    var formatCounts: (_ filter: FeedFilter) async -> [FeedFormat: Int]
+    /// Throws when the counts can't be read.
+    var formatCounts: (_ filter: FeedFilter) async throws -> [FeedFormat: Int]
     /// Movements in the workouts `filter` leaves, most common first, without
     /// the ones already in it; `search` narrows by name.
     var searchMovements: (_ filter: FeedFilter, _ search: String) async throws -> [FeedMovement]
@@ -77,8 +79,9 @@ final class MetconFeedViewModel: ObservableObject {
         /// shows every control as a placeholder.
         case loading
         case ready
-        /// The tag catalog couldn't be read; Format and Duration can't be
-        /// offered until a retry (`retryFilters`, or the feed restarting).
+        /// The tag catalog or the menus' counts couldn't be read; Format and
+        /// Duration can't be offered until a retry (`retryFilters`, or the
+        /// feed restarting).
         case unavailable
     }
 
@@ -281,10 +284,15 @@ final class MetconFeedViewModel: ObservableObject {
                 // so the feed never ends while cards are on their way.
                 let thisPass = pass
                 isAdvancing = true
-                let error = await loadNextPage()
-                // A new pass (filters, an exclusion) resets isAdvancing itself
-                // and must not be advanced by this older tap.
-                guard thisPass == pass else { return }
+                var error: Error?
+                // Keep waiting while more is on its way: a load in flight, or
+                // the queue an exclusion has just rebuilt.
+                repeat {
+                    error = await loadNextPage()
+                    // A new pass (filters, an exclusion) resets isAdvancing itself
+                    // and must not be advanced by this older tap.
+                    guard thisPass == pass else { return }
+                } while error == nil && index + 1 >= items.count && (pageLoad != nil || !pagesLeft.isEmpty)
                 isAdvancing = false
                 guard phase == .showing else { return }
                 // Offline: stay on this card; the next tap tries again.
@@ -401,6 +409,8 @@ final class MetconFeedViewModel: ObservableObject {
         index = keptBefore
 
         let thisPass = await renumberPages()
+        // A filter change during the read started its own pass: leave it be.
+        guard thisPass == pass else { return }
         var failure: Error?
         while index >= items.count, !pagesLeft.isEmpty {
             failure = await loadNextPage()
@@ -429,26 +439,33 @@ final class MetconFeedViewModel: ObservableObject {
     /// the page count and queue every page again; workouts already loaded
     /// are skipped by id. If page 1 can't be read, the old queue stays (some
     /// workouts may be missed this pass, but the feed goes on). Returns the
-    /// pass the new queue belongs to.
+    /// pass the new queue belongs to. The read stands as the page load in
+    /// flight, so a Next tap meanwhile waits for the new queue rather than
+    /// finding none and ending the feed.
     private func renumberPages() async -> Int {
         pass += 1
         let thisPass = pass
         let oldQueue = pagesLeft
         let oldStash = stashed
-        pageLoad = nil
         isAdvancing = false
         pagesLeft = []
         stashed = [:]
-        do {
-            let first = try await api.loadPage(1, Self.pageSize, filter)
-            guard thisPass == pass else { return thisPass }
-            stashed[1] = first.items
-            pagesLeft = first.totalPages > 0 ? shuffle(Array(1...first.totalPages)) : []
-        } catch {
-            guard thisPass == pass else { return thisPass }
-            pagesLeft = oldQueue
-            stashed = oldStash
+        let reading = Task { () -> Error? in
+            defer { if thisPass == self.pass { self.pageLoad = nil } }
+            do {
+                let first = try await self.api.loadPage(1, Self.pageSize, self.filter)
+                guard thisPass == self.pass else { return nil }
+                self.stashed[1] = first.items
+                self.pagesLeft = first.totalPages > 0 ? self.shuffle(Array(1...first.totalPages)) : []
+            } catch {
+                guard thisPass == self.pass else { return nil }
+                self.pagesLeft = oldQueue
+                self.stashed = oldStash
+            }
+            return nil
         }
+        pageLoad = reading
+        _ = await reading.value
         return thisPass
     }
 
@@ -487,7 +504,12 @@ final class MetconFeedViewModel: ObservableObject {
     /// The bar shows placeholders until the menus' options are resolved too.
     /// Only Duration needs it; Format is resolved without tags.
     private func loadTagCatalog() async {
-        guard !tagCatalogLoaded, !isLoadingTagCatalog else { return }
+        guard !isLoadingTagCatalog else { return }
+        if tagCatalogLoaded {
+            // The catalog is in, but the menus' counts failed: try those again.
+            if filterBarState == .unavailable { await refreshFilterOptions() }
+            return
+        }
         isLoadingTagCatalog = true
         defer { isLoadingTagCatalog = false }
         filterBarState = .loading
@@ -519,14 +541,14 @@ final class MetconFeedViewModel: ObservableObject {
             let options: [ResolvedFilterOption]
             switch dimension {
             case .format:
-                let counts = await api.formatCounts(context)
+                guard let counts = try? await api.formatCounts(context) else { return optionsFailed(selected, exerciseIds) }
                 options = dimension.options.compactMap { option in
                     guard let format = option.format else { return nil }
                     guard (counts[format] ?? 0) > 0 || option == active else { return nil }
                     return ResolvedFilterOption(option: option)
                 }
             case .duration:
-                let counts = await api.tagCounts(context)
+                guard let counts = try? await api.tagCounts(context) else { return optionsFailed(selected, exerciseIds) }
                 options = dimension.options.compactMap { option in
                     guard let name = option.tagName, let tagId = catalog[name] else { return nil }
                     guard (counts[name] ?? 0) > 0 || option == active else { return nil }
@@ -539,6 +561,15 @@ final class MetconFeedViewModel: ObservableObject {
         guard selected == filterSelection, exerciseIds == movements.map(\.id) else { return }
         filterOptions = resolved
         filterBarState = .ready
+    }
+
+    /// A menu's counts couldn't be read: rather than hide the menu as if
+    /// nothing matched, the bar offers Retry (`retryFilters`, or the feed
+    /// starting over), unless a newer change is already redoing this.
+    private func optionsFailed(_ selected: FilterSelection, _ exerciseIds: [Int]) {
+        guard selected == filterSelection, exerciseIds == movements.map(\.id) else { return }
+        filterOptions = [:]
+        filterBarState = .unavailable
     }
 
     // MARK: - Analytics

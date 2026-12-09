@@ -381,6 +381,63 @@ struct MetconFeedTests {
         #expect(model.current?.id == 2)
     }
 
+    /// The catalog's API with page 1's next read held until `release()`.
+    private func holdingPageOne(_ catalog: FakeCatalog) -> (api: MetconFeedAPI, hold: () -> Void, waiting: () -> Bool, release: () -> Void) {
+        var api = catalog.api
+        let base = api.loadPage
+        var armed = false
+        var held: CheckedContinuation<Void, Never>?
+        api.loadPage = { page, limit, filter in
+            if page == 1, armed {
+                armed = false
+                await withCheckedContinuation { held = $0 }
+            }
+            return try await base(page, limit, filter)
+        }
+        return (api, { armed = true }, { held != nil }, { held?.resume(); held = nil })
+    }
+
+    @Test func nextWaitsForTheQueueAnExclusionIsRebuilding() async {
+        // Pages of 4; page 1 (1-4) is loaded, 2 and 3 aren't. Excluding Thrusters
+        // (the even workouts) leaves 1 and 3 loaded while page 1 is re-read.
+        let catalog = FakeCatalog(count: 12, pageSize: 4)
+        let held = holdingPageOne(catalog)
+        let model = MetconFeedViewModel(api: held.api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        try? await model.setMovementExcluded(200, true)
+        held.hold()
+        let exclusion = Task { await model.movementExcluded(200, name: "Thrusters") }
+        await settle { held.waiting() }
+        await model.next() // to 3, already loaded
+        #expect(model.current?.id == 3)
+        let tap = Task { await model.next() } // the last loaded card: must wait, not finish
+        await settle { false }
+        #expect(model.phase == .showing)
+        held.release()
+        await exclusion.value
+        await tap.value
+        #expect(model.phase == .showing)
+        #expect(model.current?.id == 5)
+    }
+
+    @Test func aFilterChangeDuringAnExclusionKeepsTheNewFeed() async {
+        let catalog = FakeCatalog(count: 12, pageSize: 4)
+        let held = holdingPageOne(catalog)
+        let model = MetconFeedViewModel(api: held.api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        try? await model.setMovementExcluded(200, true)
+        held.hold()
+        let exclusion = Task { await model.movementExcluded(200, name: "Thrusters") }
+        await settle { held.waiting() }
+        await model.setFilter(.format, to: ResolvedFilterOption(option: FilterOption(format: .emom)))
+        #expect(model.phase == .showing)
+        held.release()
+        await exclusion.value
+        // The older exclusion must not end or empty the new pass.
+        #expect(model.phase == .showing)
+        #expect(model.current != nil)
+    }
+
     @Test func excludingRenumbersThePagesSoNothingIsSkipped() async {
         // Page 1 is 1-4. Excluding Thrusters (every even workout) moves 5 and 7
         // onto the server's page 1, which the feed already used.
@@ -482,6 +539,25 @@ struct MetconFeedTests {
         #expect(model.filterOptions[.duration]?.map(\.option.tagName) == ["short"])
     }
 
+    @Test func formatCountsThatFailOfferRetryNotAnEmptyMenu() async {
+        let catalog = FakeCatalog(count: 4)
+        var api = catalog.api
+        var down = true
+        let base = api.formatCounts
+        api.formatCounts = { filter in
+            if down { throw GraphQLCallError(message: "down", code: nil) }
+            return try await base(filter)
+        }
+        let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        #expect(model.phase == .showing)
+        #expect(model.filterBarState == .unavailable)
+        down = false
+        await model.retryFilters()
+        #expect(model.filterBarState == .ready)
+        #expect(model.filterOptions[.format]?.map(\.option.format) == [.amrap, .emom])
+    }
+
     @Test func formatsAreCountedWithoutTheirOwnPick() async {
         let catalog = FakeCatalog(count: 4)
         var api = catalog.api
@@ -489,7 +565,7 @@ struct MetconFeedTests {
         let base = api.formatCounts
         api.formatCounts = { filter in
             contexts.append(filter)
-            return await base(filter)
+            return try await base(filter)
         }
         let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
         await model.start()

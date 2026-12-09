@@ -386,6 +386,8 @@ struct OnboardingViewModelTests {
     @Test func connectingFillsInAboutYouAndOffersTheSuggestedLevel() async throws {
         let health = healthWithData()
         let vm = await ready(FakeOnboardingAPI(), health: health)
+        // In pounds whatever the simulator's region or an earlier test's pick.
+        vm.weightUnit = .lb
         vm.choose(.buildEngine)
 
         vm.connectHealth()
@@ -432,6 +434,7 @@ struct OnboardingViewModelTests {
         let health = healthWithData()
         health.uploadDelay = .seconds(2)
         let vm = await ready(FakeOnboardingAPI(), health: health, healthBudget: .milliseconds(50))
+        vm.weightUnit = .lb // in pounds whatever the region
         vm.choose(.buildEngine)
 
         vm.connectHealth()
@@ -653,6 +656,19 @@ struct SlimOnboardingTests {
         try await waitUntil { await api.unitsSent == ["kg"] }
         #expect(await api.unitsSent == ["kg"])
         #expect(vm.weightUnit == .kg)
+    }
+
+    @Test func aHugeWeightIsRefusedRatherThanCrashing() async {
+        let vm = await ready(FakeOnboardingAPI())
+        vm.weightUnit = .lb
+        vm.bodyWeight = "99999999999999999999"
+        vm.weightUnit = .kg // converting it must not trap
+        #expect(vm.bodyWeight == "99999999999999999999")
+        vm.bodyWeight = "5000000000000000000" // fits an Int, but not in pounds
+        vm.sex = .female
+        #expect(!vm.aboutYouIsValid)
+        vm.bodyWeight = "64"
+        #expect(vm.aboutYouIsValid)
     }
 
     @Test func aboutYouNeedsMaleOrFemale() async {

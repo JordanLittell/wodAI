@@ -146,11 +146,16 @@ final class AccountProfileViewModel: ObservableObject {
         errorMessage = nil
         usernameError = nil
         defer { isSaving = false }
+        let sent = normalized(draft)
         do {
-            let result = try await api.save(normalized(draft))
+            let result = try await api.save(sent)
             saved = result
-            draft = result
-            didSave = true
+            // Edits typed while the save was in flight are kept (and still
+            // unsaved); only an untouched form takes the server's values.
+            if normalized(draft) == sent {
+                draft = result
+                didSave = true
+            }
         } catch let error as GraphQLCallError where error.code == "USERNAME_TAKEN" || error.code == "USERNAME_INVALID" {
             usernameError = error.message
         } catch {

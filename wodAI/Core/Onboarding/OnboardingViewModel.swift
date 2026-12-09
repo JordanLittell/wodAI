@@ -178,8 +178,12 @@ final class OnboardingViewModel: ObservableObject {
         didSet {
             guard weightUnit != oldValue else { return }
             UserDefaults.standard.set(weightUnit.rawValue, forKey: WeightUnit.storageKey)
-            if let typed = Double(bodyWeight) {
-                bodyWeight = String(Int(weightUnit.fromPounds(oldValue.toPounds(typed)).rounded()))
+            // Int(exactly:) refuses what isn't a whole number in range (a pasted
+            // huge number, infinity), which Int(_:) would crash on; such text
+            // is left as typed and fails validation.
+            if let typed = Double(bodyWeight),
+               let converted = Int(exactly: weightUnit.fromPounds(oldValue.toPounds(typed)).rounded()) {
+                bodyWeight = String(converted)
             }
         }
     }
@@ -549,7 +553,7 @@ final class OnboardingViewModel: ObservableObject {
     /// Body weight in pounds, as the server keeps it.
     private var weightValue: Int? {
         Int(bodyWeight)
-            .map { Int(weightUnit.toPounds(Double($0)).rounded()) }
+            .flatMap { Int(exactly: weightUnit.toPounds(Double($0)).rounded()) }
             .flatMap { (50...600).contains($0) ? $0 : nil }
     }
     private var heightValue: Int? {
