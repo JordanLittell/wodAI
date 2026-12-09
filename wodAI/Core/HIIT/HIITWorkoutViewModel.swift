@@ -36,6 +36,9 @@ struct HIITWorkoutItem: Identifiable, Hashable {
     /// Whether the athlete changed their copy (swapped a movement, adjusted a
     /// line); MetconView then offers Reset where the bookmark would be.
     var modified: Bool = false
+    /// The classified scheme the feed's Format menu filters on; nil when the
+    /// server hasn't classified it (or the workout didn't come from the feed).
+    var metconFormat: FeedFormat? = nil
 
     /// What to call it on screen: its name when it has one, otherwise
     /// "Metcon". A named workout implies it's a metcon, so the name wins.

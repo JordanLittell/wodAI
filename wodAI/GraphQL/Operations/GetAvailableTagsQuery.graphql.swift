@@ -7,25 +7,29 @@ import WodAiAPI
 public class GetAvailableTagsQuery: GraphQLQuery {
   public static let operationName: String = "GetAvailableTagsQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "131d2b62b57428533e72f36ea85c49067a8347cec5e97e9044dc8688cbf078ed",
+    operationIdentifier: "d0aebf1ae9975576eb618087798c96f0c84617042188975a7f49380a56ec8d27",
     definition: .init(
-      #"query GetAvailableTagsQuery($selectedTagIds: [Int!], $exerciseIds: [Int!]) { availableTags(selectedTagIds: $selectedTagIds, exerciseIds: $exerciseIds) { __typename id name description category count } }"#
+      #"query GetAvailableTagsQuery($selectedTagIds: [Int!], $exerciseIds: [Int!], $metconFormat: MetconFormat) { availableTags( selectedTagIds: $selectedTagIds exerciseIds: $exerciseIds metconFormat: $metconFormat ) { __typename id name description category count } }"#
     ))
 
   public var selectedTagIds: GraphQLNullable<[Int]>
   public var exerciseIds: GraphQLNullable<[Int]>
+  public var metconFormat: GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>>
 
   public init(
     selectedTagIds: GraphQLNullable<[Int]>,
-    exerciseIds: GraphQLNullable<[Int]>
+    exerciseIds: GraphQLNullable<[Int]>,
+    metconFormat: GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>>
   ) {
     self.selectedTagIds = selectedTagIds
     self.exerciseIds = exerciseIds
+    self.metconFormat = metconFormat
   }
 
   public var __variables: Variables? { [
     "selectedTagIds": selectedTagIds,
-    "exerciseIds": exerciseIds
+    "exerciseIds": exerciseIds,
+    "metconFormat": metconFormat
   ] }
 
   public struct Data: WodAiAPI.SelectionSet {
@@ -36,7 +40,8 @@ public class GetAvailableTagsQuery: GraphQLQuery {
     public static var __selections: [ApolloAPI.Selection] { [
       .field("availableTags", [AvailableTag].self, arguments: [
         "selectedTagIds": .variable("selectedTagIds"),
-        "exerciseIds": .variable("exerciseIds")
+        "exerciseIds": .variable("exerciseIds"),
+        "metconFormat": .variable("metconFormat")
       ]),
     ] }
 

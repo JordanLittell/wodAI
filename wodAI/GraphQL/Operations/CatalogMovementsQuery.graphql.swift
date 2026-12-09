@@ -7,33 +7,37 @@ import WodAiAPI
 public class CatalogMovementsQuery: GraphQLQuery {
   public static let operationName: String = "CatalogMovements"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "7393dd52811edf3875c0fa81a9853b2e27981ea118adaef7ed86b0d329cfb23d",
+    operationIdentifier: "09b7414e6649b9a5f2afa0dae01393bd1ed967f73d6975849428d5c55417e007",
     definition: .init(
-      #"query CatalogMovements($tagIds: [Int!], $exerciseIds: [Int!], $search: String, $limit: Int) { catalogMovements( tagIds: $tagIds exerciseIds: $exerciseIds search: $search limit: $limit ) { __typename id name count } }"#
+      #"query CatalogMovements($tagIds: [Int!], $exerciseIds: [Int!], $search: String, $limit: Int, $metconFormat: MetconFormat) { catalogMovements( tagIds: $tagIds exerciseIds: $exerciseIds search: $search limit: $limit metconFormat: $metconFormat ) { __typename id name count } }"#
     ))
 
   public var tagIds: GraphQLNullable<[Int]>
   public var exerciseIds: GraphQLNullable<[Int]>
   public var search: GraphQLNullable<String>
   public var limit: GraphQLNullable<Int>
+  public var metconFormat: GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>>
 
   public init(
     tagIds: GraphQLNullable<[Int]>,
     exerciseIds: GraphQLNullable<[Int]>,
     search: GraphQLNullable<String>,
-    limit: GraphQLNullable<Int>
+    limit: GraphQLNullable<Int>,
+    metconFormat: GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>>
   ) {
     self.tagIds = tagIds
     self.exerciseIds = exerciseIds
     self.search = search
     self.limit = limit
+    self.metconFormat = metconFormat
   }
 
   public var __variables: Variables? { [
     "tagIds": tagIds,
     "exerciseIds": exerciseIds,
     "search": search,
-    "limit": limit
+    "limit": limit,
+    "metconFormat": metconFormat
   ] }
 
   public struct Data: WodAiAPI.SelectionSet {
@@ -46,7 +50,8 @@ public class CatalogMovementsQuery: GraphQLQuery {
         "tagIds": .variable("tagIds"),
         "exerciseIds": .variable("exerciseIds"),
         "search": .variable("search"),
-        "limit": .variable("limit")
+        "limit": .variable("limit"),
+        "metconFormat": .variable("metconFormat")
       ]),
     ] }
 

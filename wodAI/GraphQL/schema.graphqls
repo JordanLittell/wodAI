@@ -401,7 +401,7 @@ type Query {
   equipment: [Equipment!]!
   equipmentById(id: Int!): Equipment
   isUserProvisioned: Boolean!
-  hiitWorkouts(page: Int, limit: Int, tagIds: [Int!], exerciseIds: [Int!]): HIITPaginatedResponse!
+  hiitWorkouts(page: Int, limit: Int, tagIds: [Int!], exerciseIds: [Int!], metconFormat: MetconFormat): HIITPaginatedResponse!
   hiitWorkout(id: Int!): HIITWorkout
   hiitSwapOptions(pieceId: Int!): [HIITLineSwapOptions!]!
   similarHiitWorkouts(id: Int!): [HIITSimilarResult!]!
@@ -417,8 +417,9 @@ type Query {
   skillAssessment: [SkillDomain!]!
   listExercises(search: String): [HIITExercise!]!
   tags: [Tag!]!
-  availableTags(selectedTagIds: [Int!], exerciseIds: [Int!]): [TagFacet!]!
-  catalogMovements(tagIds: [Int!], exerciseIds: [Int!], search: String, limit: Int): [MovementFacet!]!
+  availableTags(selectedTagIds: [Int!], exerciseIds: [Int!], metconFormat: MetconFormat): [TagFacet!]!
+  availableFormats(tagIds: [Int!], exerciseIds: [Int!]): [FormatFacet!]!
+  catalogMovements(tagIds: [Int!], exerciseIds: [Int!], search: String, limit: Int, metconFormat: MetconFormat): [MovementFacet!]!
   stat(type: StatType!, startDate: DateTime!, endDate: DateTime!, timezone: String): StatResult!
   muscleReadiness: [RegionReadiness!]!
 }
@@ -782,6 +783,16 @@ enum ConstraintKind {
 }
 
 enum AmountUnit {
+enum MetconFormat {
+  AMRAP
+  EMOM
+  TABATA
+  FOR_TIME
+  FOR_LOAD
+  FOR_REPS
+  TIMED_INTERVALS
+}
+
   reps
   cal
   m
@@ -881,6 +892,7 @@ type HIITWorkout {
   tags: [Tag!]
   timingScheme: WodTimerConfig
   constraint: HIITConstraint
+  metconFormat: MetconFormat
   prescriptions: [HIITPrescription!]!
   createdAt: DateTime!
   updatedAt: DateTime!
@@ -947,6 +959,11 @@ type TagFacet {
   category: String
   count: Int!
 }
+type FormatFacet {
+  format: MetconFormat!
+  count: Int!
+}
+
 
 type HIITSimilarResult {
   workout: HIITWorkout!

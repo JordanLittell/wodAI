@@ -17,7 +17,8 @@ extension MetconFeedAPI {
                 page: .some(page),
                 limit: .some(limit),
                 tagIds: list(filter.tagIds),
-                exerciseIds: list(filter.exerciseIds)
+                exerciseIds: list(filter.exerciseIds),
+                metconFormat: format(filter.format)
             )
             let data = try await GraphQLCall.fetch(query, operation: "HIITWorkouts").hiitWorkouts
             return MetconFeedPage(items: data.data.map(item), totalPages: data.totalPages)
@@ -28,18 +29,32 @@ extension MetconFeedAPI {
             return Dictionary(tags.map { ($0.name, $0.id) }, uniquingKeysWith: { first, _ in first })
         },
         tagCounts: { filter in
-            let query = GetAvailableTagsQuery(selectedTagIds: list(filter.tagIds), exerciseIds: list(filter.exerciseIds))
+            let query = GetAvailableTagsQuery(
+                selectedTagIds: list(filter.tagIds),
+                exerciseIds: list(filter.exerciseIds),
+                metconFormat: format(filter.format)
+            )
             guard let tags = try? await GraphQLCall.fetch(query, operation: "GetAvailableTags").availableTags else {
                 return [:]
             }
             return Dictionary(tags.map { ($0.name, $0.count) }, uniquingKeysWith: { first, _ in first })
+        },
+        formatCounts: { filter in
+            let query = AvailableFormatsQuery(tagIds: list(filter.tagIds), exerciseIds: list(filter.exerciseIds))
+            guard let formats = try? await GraphQLCall.fetch(query, operation: "AvailableFormats").availableFormats else {
+                return [:]
+            }
+            // A format this app doesn't know yet is left out of the menu.
+            let known = formats.compactMap { facet in FeedFormat(rawValue: facet.format.rawValue).map { ($0, facet.count) } }
+            return Dictionary(known, uniquingKeysWith: { first, _ in first })
         },
         searchMovements: { filter, search in
             let query = CatalogMovementsQuery(
                 tagIds: list(filter.tagIds),
                 exerciseIds: list(filter.exerciseIds),
                 search: search.isEmpty ? .none : .some(search),
-                limit: .some(60)
+                limit: .some(60),
+                metconFormat: format(filter.format)
             )
             return try await GraphQLCall.fetch(query, operation: "CatalogMovements").catalogMovements
                 .map { FeedMovement(id: $0.id, name: $0.name, count: $0.count) }
@@ -57,8 +72,14 @@ extension MetconFeedAPI {
         ids.isEmpty ? .none : .some(ids)
     }
 
+    /// No format goes as "not given".
+    private static func format(_ format: FeedFormat?) -> GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>> {
+        guard let format, let value = WodAiAPI.MetconFormat(rawValue: format.rawValue) else { return .none }
+        return .some(.case(value))
+    }
+
     private static func item(_ workout: HIITWorkoutsQuery.Data.HiitWorkouts.Datum) -> HIITWorkoutItem {
-        HIITWorkoutItem(
+        var item = HIITWorkoutItem(
             id: workout.id,
             format: workout.format,
             displayText: workout.displayText,
@@ -74,5 +95,7 @@ extension MetconFeedAPI {
                 HIITPartHeader(id: $0.id, order: $0.order, format: $0.format, restAfterSeconds: $0.restAfterSeconds)
             }
         )
+        item.metconFormat = workout.metconFormat.flatMap { FeedFormat(rawValue: $0.rawValue) }
+        return item
     }
 }

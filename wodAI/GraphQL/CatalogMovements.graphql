@@ -1,7 +1,7 @@
 # The feed's "Has movement" picker: movements in the catalog workouts that
 # match the current filters, most common first. Picked ones are left out.
-query CatalogMovements($tagIds: [Int!], $exerciseIds: [Int!], $search: String, $limit: Int) {
-  catalogMovements(tagIds: $tagIds, exerciseIds: $exerciseIds, search: $search, limit: $limit) {
+query CatalogMovements($tagIds: [Int!], $exerciseIds: [Int!], $search: String, $limit: Int, $metconFormat: MetconFormat) {
+  catalogMovements(tagIds: $tagIds, exerciseIds: $exerciseIds, search: $search, limit: $limit, metconFormat: $metconFormat) {
     id
     name
     count
