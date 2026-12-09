@@ -14,4 +14,9 @@ enum ReleaseFeatures {
     static let devices = false
     /// Integrations (Apple Health).
     static let connect = false
+    /// The full onboarding (goal, Apple Health, experience, schedule, skill
+    /// questions, lifts, then a wait while the first week is planned). Off:
+    /// v1 asks for the weight unit, the gym's equipment and About you, then
+    /// opens the app (`OnboardingFlow.slim`).
+    static let fullOnboarding = false
 }

@@ -200,8 +200,17 @@ struct AccountProfileView: View {
         self.init(viewModel: AccountProfileViewModel())
     }
 
-    /// Kept on the phone, not the account; read wherever loads are shown.
+    /// Read wherever loads are shown; a change is saved to the account too
+    /// (WeightUnitSync).
     @AppStorage(WeightUnit.storageKey) private var weightUnit: WeightUnit = .lb
+
+    @MainActor private static var weightUnitSync: WeightUnitSync {
+        #if DEBUG
+        WeightUnitSync(api: UITestMode.isActive ? .off : .live)
+        #else
+        WeightUnitSync(api: .live)
+        #endif
+    }
 
     init(viewModel: @autoclosure @escaping () -> AccountProfileViewModel) {
         self._viewModel = StateObject(wrappedValue: viewModel())
@@ -249,6 +258,9 @@ struct AccountProfileView: View {
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("weightUnitPicker")
+                    .onChange(of: weightUnit) { _, unit in
+                        Task { await Self.weightUnitSync.push(unit) }
+                    }
                 } header: {
                     Text("Weights in")
                 } footer: {

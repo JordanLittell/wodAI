@@ -85,4 +85,26 @@ final class MetconFeedUITests: XCTestCase {
         XCTAssertTrue(app.textFields["usernameField"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["deleteAccountButton"].exists)
     }
+
+    func testTheProfileSwitchesLoadsBetweenLbAndKg() {
+        // Every fixture card has a 24 kg swing (the feed is shuffled, so
+        // which card comes first varies).
+        XCTAssertTrue(app.staticTexts["52 lb"].waitForExistence(timeout: 5)) // 52.9, rounded down
+
+        app.buttons["profileButton"].tap()
+        let picker = app.segmentedControls["weightUnitPicker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        XCTAssertTrue(picker.buttons["lb"].isSelected)
+        picker.buttons["kg"].tap()
+        XCTAssertTrue(picker.buttons["kg"].isSelected)
+        app.swipeDown(velocity: .fast) // close the sheet
+
+        XCTAssertTrue(app.staticTexts["24 kg"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["52 lb"].exists)
+
+        // Back to lb, so the next run starts where it expects.
+        app.buttons["profileButton"].tap()
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.buttons["lb"].tap()
+    }
 }

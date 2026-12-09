@@ -33,8 +33,10 @@ enum WeightUnit: String, CaseIterable, Identifiable {
         UserDefaults.standard.string(forKey: storageKey).flatMap(WeightUnit.init(rawValue:)) ?? localeDefault
     }
 
-    /// Called once at launch. UI tests always start in lb.
+    /// Called once at launch. UI tests always start in lb, whatever an
+    /// earlier run picked.
     static func registerDefault(uiTesting: Bool = false) {
+        if uiTesting { UserDefaults.standard.removeObject(forKey: storageKey) }
         UserDefaults.standard.register(defaults: [storageKey: (uiTesting ? .lb : localeDefault).rawValue])
     }
 

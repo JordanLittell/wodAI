@@ -10,10 +10,16 @@
 //  first. The athlete is asked down a ladder until their first yes, and that
 //  rung is their level; "no" to every rung means none of them.
 //
+//  v1 runs the slim flow (`OnboardingFlow.slim`, ReleaseFeatures.fullOnboarding
+//  off): the weight unit, the gym and its equipment, then About you. No skill
+//  questions, and finishing opens the app.
+//
 
 import Foundation
 
 enum OnboardingStep: Hashable {
+    /// lb or kg, for every weight in the app. Slim flow only.
+    case units
     case goal
     /// Offers to read Apple Health; left out where Health isn't available.
     case appleHealth
@@ -38,15 +44,36 @@ struct OnboardingFlow {
     let ladderRungCounts: [Int]
     /// Every step shown so far; Back pops it, so re-answering a skill question
     /// simply replaces the earlier answer.
-    private(set) var path: [OnboardingStep] = [.goal]
+    private(set) var path: [OnboardingStep]
 
     /// The fixed steps before the skill questions, in order.
     private let leadingSteps: [OnboardingStep]
+    /// The fixed steps after them; the last one finishes.
+    private let trailingSteps: [OnboardingStep]
 
+    /// The full onboarding.
     init(ladderRungCounts: [Int], includesAppleHealth: Bool = true) {
-        self.ladderRungCounts = ladderRungCounts.filter { $0 > 0 }
-        leadingSteps = includesAppleHealth ? Self.allLeadingSteps : Self.allLeadingSteps.filter { $0 != .appleHealth }
+        self.init(
+            ladderRungCounts: ladderRungCounts,
+            leading: includesAppleHealth ? Self.allLeadingSteps : Self.allLeadingSteps.filter { $0 != .appleHealth },
+            trailing: Self.fullTrailingSteps
+        )
     }
+
+    private init(ladderRungCounts: [Int], leading: [OnboardingStep], trailing: [OnboardingStep]) {
+        self.ladderRungCounts = ladderRungCounts.filter { $0 > 0 }
+        leadingSteps = leading
+        trailingSteps = trailing
+        path = [leading.first ?? trailing[0]]
+    }
+
+    /// v1: weight unit, gym, equipment, About you. No skill questions.
+    static var slim: OnboardingFlow {
+        OnboardingFlow(ladderRungCounts: [], leading: [.units, .gym, .equipment], trailing: [.aboutYou])
+    }
+
+    /// Whether the weight unit has its own step (About you asks it otherwise).
+    var asksUnits: Bool { leadingSteps.contains(.units) }
 
     var current: OnboardingStep { path[path.count - 1] }
     var canGoBack: Bool { path.count > 1 }
@@ -85,7 +112,7 @@ struct OnboardingFlow {
     /// 0...1 for the progress bar. Each step, and each ladder, is one page; a
     /// ladder fills its page as the athlete works down its rungs.
     var progress: Double {
-        let pages = Double(leadingSteps.count + ladderRungCounts.count + Self.trailingSteps.count)
+        let pages = Double(leadingSteps.count + ladderRungCounts.count + trailingSteps.count)
         let position: Double
         switch current {
         case let .skill(ladder, rung):
@@ -95,7 +122,7 @@ struct OnboardingFlow {
                 position = Double(i)
             } else {
                 position = Double(leadingSteps.count + ladderRungCounts.count
-                    + (Self.trailingSteps.firstIndex(of: current) ?? 0))
+                    + (trailingSteps.firstIndex(of: current) ?? 0))
             }
         }
         return (position + 1) / pages
@@ -104,7 +131,7 @@ struct OnboardingFlow {
     // MARK: - Order
 
     private static let allLeadingSteps: [OnboardingStep] = [.goal, .appleHealth, .experience, .schedule, .gym, .equipment]
-    private static let trailingSteps: [OnboardingStep] = [.lifts, .aboutYou]
+    private static let fullTrailingSteps: [OnboardingStep] = [.lifts, .aboutYou]
 
     private func step(after step: OnboardingStep) -> OnboardingStep? {
         switch step {
@@ -113,13 +140,13 @@ struct OnboardingFlow {
         case .skill:
             return nil // answered with answerSkill / skipLadder
         default:
-            let order = leadingSteps + Self.trailingSteps
+            let order = leadingSteps + trailingSteps
             guard let i = order.firstIndex(of: step), i + 1 < order.count else { return nil }
             return order[i + 1]
         }
     }
 
     private func firstStep(fromLadder ladder: Int) -> OnboardingStep {
-        ladder < ladderRungCounts.count ? .skill(ladder: ladder, rung: 0) : .lifts
+        ladder < ladderRungCounts.count ? .skill(ladder: ladder, rung: 0) : trailingSteps[0]
     }
 }

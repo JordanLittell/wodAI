@@ -5,6 +5,13 @@
 //  Drives onboarding: holds each step's answers and hands the step order to
 //  OnboardingFlow.
 //
+//  v1 (ReleaseFeatures.fullOnboarding off) runs the slim flow: weight unit,
+//  gym, equipment, About you (Male or Female required; age, height and
+//  weight optional). Finishing marks the athlete as onboarded and opens the
+//  app at once; the server plans no week for them. The rest of this file
+//  (goal, Health, experience, schedule, skills, lifts, the planning wait) is
+//  the full flow, kept for when it comes back.
+//
 //  Moving on never waits for the network. Each answer is saved in the
 //  background, one save at a time in the order they were made, so a slow save
 //  can't land after a newer one; Finish waits for every save (retrying any
@@ -103,6 +110,9 @@ enum OnboardingSex: CaseIterable {
         }
     }
 
+    /// What v1's About you offers.
+    static let onboardingOptions: [OnboardingSex] = [.male, .female]
+
     var api: WodAiAPI.Gender {
         switch self {
         case .male: return .male
@@ -181,6 +191,8 @@ final class OnboardingViewModel: ObservableObject {
     @Published private(set) var confirmedLevel: OnboardingLevel?
 
     private let api: OnboardingAPI
+    /// The full flow, or v1's slim one (`OnboardingFlow.slim`).
+    let isFullFlow: Bool
     private let healthSource: HealthConnecting?
     private let healthBudget: Duration
     /// Bumped on each connect, so a late answer from an earlier one is ignored.
@@ -208,6 +220,7 @@ final class OnboardingViewModel: ObservableObject {
 
     init(
         api: OnboardingAPI = ApolloOnboardingAPI(),
+        fullFlow: Bool = ReleaseFeatures.fullOnboarding,
         /// Nil reads Apple Health through HealthSync where it's available.
         health: HealthConnecting? = nil,
         offersAppleHealth: Bool = true,
@@ -219,6 +232,7 @@ final class OnboardingViewModel: ObservableObject {
         pollInterval: Duration = .seconds(3)
     ) {
         self.api = api
+        self.isFullFlow = fullFlow
         self.healthSource = offersAppleHealth ? (health ?? (HealthSync.shared.isAvailable ? HealthSync.shared : nil)) : nil
         self.healthBudget = healthBudget
         self.onFinished = onFinished
@@ -241,6 +255,11 @@ final class OnboardingViewModel: ObservableObject {
             // Already onboarded on the server: they left while their week was
             // being planned, so pick the wait back up.
             if try await api.isProvisioned() {
+                // The slim flow never waits on a plan: straight into the app.
+                guard isFullFlow else {
+                    onFinished()
+                    return
+                }
                 if (try? await api.planStatus()) == nil {
                     _ = try? await api.startPlan(timezone: timezone)
                 }
@@ -248,7 +267,9 @@ final class OnboardingViewModel: ObservableObject {
                 return
             }
             content = try await api.loadContent()
-            flow = OnboardingFlow(ladderRungCounts: content.ladders.map(\.rungs.count), includesAppleHealth: healthSource != nil)
+            flow = isFullFlow
+                ? OnboardingFlow(ladderRungCounts: content.ladders.map(\.rungs.count), includesAppleHealth: healthSource != nil)
+                : .slim
             phase = .ready
         } catch {
             phase = .failed
@@ -301,6 +322,16 @@ final class OnboardingViewModel: ObservableObject {
     }
 
     // MARK: - Steps
+
+    /// The weight unit (slim flow): kept on the phone at once, and saved on
+    /// the account so it follows them to another phone.
+    func choose(_ unit: WeightUnit) {
+        guard flow.current == .units else { return }
+        weightUnit = unit
+        let input = UpdateUserInput(weightUnit: .some(GraphQLEnum(rawValue: unit.rawValue)))
+        save("units") { [api] in try await api.updateProfile(input) }
+        advance()
+    }
 
     func choose(_ goal: TrainingGoal) {
         guard flow.current == .goal else { return }
@@ -528,9 +559,11 @@ final class OnboardingViewModel: ObservableObject {
         return feet * 12 + inches
     }
 
-    /// Every field is optional, but one that's filled in must make sense.
+    /// Every field is optional, but one that's filled in must make sense. The
+    /// slim flow needs Male or Female: it decides which numbers a workout shows.
     var aboutYouIsValid: Bool {
-        (age.isEmpty || ageValue != nil)
+        (isFullFlow || sex != nil)
+            && (age.isEmpty || ageValue != nil)
             && (bodyWeight.isEmpty || weightValue != nil)
             && ((heightFeet.isEmpty && heightInches.isEmpty) || heightValue != nil)
     }
@@ -551,7 +584,11 @@ final class OnboardingViewModel: ObservableObject {
                 try await flushSaves()
                 try await api.complete(timezone: timezone)
                 isFinishing = false
-                startWaiting()
+                if isFullFlow {
+                    startWaiting()
+                } else {
+                    onFinished()
+                }
             } catch {
                 isFinishing = false
                 errorMessage = "Couldn't save your answers. Check your connection and try again."

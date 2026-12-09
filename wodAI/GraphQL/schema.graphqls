@@ -58,6 +58,12 @@ type User {
   primaryGoal: TrainingGoal
   trainingYears: Int
   features: [Feature!]!
+  weightUnit: WeightUnit
+}
+
+enum WeightUnit {
+  lb
+  kg
 }
 
 enum Feature {
@@ -597,6 +603,7 @@ input UpdateUserInput {
   restDays: [RestDay!]
   primaryGoal: TrainingGoal
   trainingYears: Int
+  weightUnit: WeightUnit
 }
 
 type AuthPayload {
@@ -776,13 +783,6 @@ type HIITPart {
   prescriptions: [HIITPrescription!]!
 }
 
-enum ConstraintKind {
-  TIME
-  INTERVALS
-  ROUNDS
-}
-
-enum AmountUnit {
 enum MetconFormat {
   AMRAP
   EMOM
@@ -793,6 +793,13 @@ enum MetconFormat {
   TIMED_INTERVALS
 }
 
+enum ConstraintKind {
+  TIME
+  INTERVALS
+  ROUNDS
+}
+
+enum AmountUnit {
   reps
   cal
   m
@@ -885,6 +892,7 @@ type HIITWorkout {
   rawText: String!
   displayText: String!
   stimulus: String!
+  metconFormat: MetconFormat
   modified: Boolean!
   components: [HIITComponent!]!
   parts: [HIITPart!]!
@@ -892,7 +900,6 @@ type HIITWorkout {
   tags: [Tag!]
   timingScheme: WodTimerConfig
   constraint: HIITConstraint
-  metconFormat: MetconFormat
   prescriptions: [HIITPrescription!]!
   createdAt: DateTime!
   updatedAt: DateTime!
@@ -952,6 +959,11 @@ type MovementFacet {
   count: Int!
 }
 
+type FormatFacet {
+  format: MetconFormat!
+  count: Int!
+}
+
 type TagFacet {
   id: Int!
   name: String!
@@ -959,11 +971,6 @@ type TagFacet {
   category: String
   count: Int!
 }
-type FormatFacet {
-  format: MetconFormat!
-  count: Int!
-}
-
 
 type HIITSimilarResult {
   workout: HIITWorkout!

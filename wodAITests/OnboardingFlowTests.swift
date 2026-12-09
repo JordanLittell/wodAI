@@ -92,4 +92,16 @@ struct OnboardingFlowTests {
         // 6 fixed steps + 2 ladders + 2 closing steps = 10 pages.
         #expect(OnboardingFlow(ladderRungCounts: [3, 2]).progress == 1.0 / 10)
     }
+
+    @Test func theSlimFlowIsUnitsGymEquipmentAboutYou() {
+        var flow = OnboardingFlow.slim
+        var seen = [flow.current]
+        for _ in 0..<3 { flow.advance(); seen.append(flow.current) }
+        #expect(seen == [.units, .gym, .equipment, .aboutYou])
+        #expect(flow.isLastStep)
+        #expect(flow.progress == 1)
+        #expect(OnboardingFlow.slim.progress == 0.25)
+        #expect(OnboardingFlow.slim.asksUnits)
+        #expect(!OnboardingFlow(ladderRungCounts: [3]).asksUnits)
+    }
 }

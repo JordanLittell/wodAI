@@ -17,6 +17,14 @@ struct AppNavigationView: View {
     @EnvironmentObject var authManager: AuthManager
     @Environment(\.scenePhase) private var scenePhase
 
+    private var weightUnitSync: WeightUnitSync {
+        #if DEBUG
+        WeightUnitSync(api: UITestMode.isActive ? .off : .live)
+        #else
+        WeightUnitSync(api: .live)
+        #endif
+    }
+
     init(showMenu: Bool = false) {
         self._showMenu = State(initialValue: showMenu)
         #if DEBUG
@@ -86,10 +94,20 @@ struct AppNavigationView: View {
         }
         .animation(.easeInOut(duration: 0.25), value: showMenu)
         .environmentObject(featureFlags)
-        // Per-athlete features, read again whenever the app comes back.
-        .task { await featureFlags.refresh() }
+        // Per-athlete features and the account's weight unit, read again
+        // whenever the app comes back.
+        .task {
+            async let units: Void = weightUnitSync.pull()
+            await featureFlags.refresh()
+            await units
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await featureFlags.refresh() } }
+            guard phase == .active else { return }
+            Task {
+                async let units: Void = weightUnitSync.pull()
+                await featureFlags.refresh()
+                await units
+            }
         }
     }
 
