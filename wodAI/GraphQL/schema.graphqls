@@ -890,9 +890,12 @@ type HIITWorkout {
   timeCap: Int
   patternVector: String
   rawText: String!
-  displayText: String!
+  displayText: String! @deprecated(reason: "Render formatHeader (or format) and prescriptions.")
   stimulus: String!
   metconFormat: MetconFormat
+  formatHeader: String
+  formatFooter: String
+  restInRemainingTime: Boolean!
   modified: Boolean!
   components: [HIITComponent!]!
   parts: [HIITPart!]!

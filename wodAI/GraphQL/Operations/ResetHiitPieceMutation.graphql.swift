@@ -49,6 +49,7 @@ public class ResetHiitPieceMutation: GraphQLMutation {
       ] }
 
       public var id: Int { __data["id"] }
+      @available(*, deprecated, message: "Render formatHeader (or format) and prescriptions.")
       public var displayText: String { __data["displayText"] }
       public var modified: Bool { __data["modified"] }
       public var prescriptions: [Prescription] { __data["prescriptions"] }

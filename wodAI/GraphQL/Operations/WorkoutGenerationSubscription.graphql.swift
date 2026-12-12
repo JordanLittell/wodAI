@@ -7,7 +7,7 @@ import WodAiAPI
 public class WorkoutGenerationSubscription: GraphQLSubscription {
   public static let operationName: String = "WorkoutGeneration"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "00fa24c274ecd6b6d76a9c1b78243dffe96c9322b140dc2ddcff32e1ce090b54",
+    operationIdentifier: "424d023f8b778f2d7d2059a54c145cfcc4ff9496e1a2a867e3225cfaba38e1c9",
     definition: .init(
       #"subscription WorkoutGeneration($request: String, $scheduledDate: String) { workoutGeneration(request: $request, scheduledDate: $scheduledDate) { __typename ... on GenerationSession { name description stimulus } ... on GenerationStrengthBlock { order name instructions } ... on GenerationStrengthSet { order setOrder reps weight rpe exercise { __typename name muscleGroups videoUrl } } ... on GenerationHiitBlock { order hiitWorkout { __typename ...GeneratedHiitWorkout } } ... on GenerationDraftHiitBlock { order name format displayText stimulus } ... on GenerationComplete { workout { __typename ...SessionDetails } } ... on GenerationFailed { message } } }"#,
       fragments: [GeneratedHiitWorkout.self, HiitLineFields.self, SessionDetails.self]
@@ -190,6 +190,7 @@ public class WorkoutGenerationSubscription: GraphQLSubscription {
           public var name: String? { __data["name"] }
           public var format: String? { __data["format"] }
           public var stimulus: String { __data["stimulus"] }
+          @available(*, deprecated, message: "Render formatHeader (or format) and prescriptions.")
           public var displayText: String { __data["displayText"] }
           public var constraintType: String { __data["constraintType"] }
           public var constraintMagnitude: Int { __data["constraintMagnitude"] }

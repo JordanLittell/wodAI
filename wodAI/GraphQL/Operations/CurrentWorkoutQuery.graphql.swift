@@ -7,7 +7,7 @@ import WodAiAPI
 public class CurrentWorkoutQuery: GraphQLQuery {
   public static let operationName: String = "CurrentWorkout"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "9a057b739d330c070629e3aa1ff74d6cf180239620475ccb1becef7a4863beec",
+    operationIdentifier: "2212f957f07192f02e11d9e00663be54bdacc76955510810fb62996f49424ffb",
     definition: .init(
       #"query CurrentWorkout { currentWorkout { __typename ...SessionDetails } }"#,
       fragments: [HiitLineFields.self, SessionDetails.self]
