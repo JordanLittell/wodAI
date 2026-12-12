@@ -7,9 +7,9 @@ import WodAiAPI
 public class HIITWorkoutsQuery: GraphQLQuery {
   public static let operationName: String = "HIITWorkoutsQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "73da4caf9c2f9e2aec6a3cbc77210974020c427cd2272dc2205371c31a5a0732",
+    operationIdentifier: "ab92fdbe34d1919ca3f4df6e85fda53eefe9efdbc8f665a8033de701b7fb1ed0",
     definition: .init(
-      #"query HIITWorkoutsQuery($page: Int, $limit: Int, $tagIds: [Int!], $exerciseIds: [Int!], $metconFormat: MetconFormat) { hiitWorkouts( page: $page limit: $limit tagIds: $tagIds exerciseIds: $exerciseIds metconFormat: $metconFormat ) { __typename data { __typename id name format metconFormat displayText stimulus constraintType constraintMagnitude timeCap prescriptions { __typename ...HiitLineFields } parts { __typename id order format restAfterSeconds } timingScheme { __typename version segments { __typename rounds phases { __typename durationSeconds direction label } } phases { __typename durationSeconds direction label } } tags { __typename id name } } total page limit totalPages } }"#,
+      #"query HIITWorkoutsQuery($page: Int, $limit: Int, $tagIds: [Int!], $exerciseIds: [Int!], $metconFormat: MetconFormat) { hiitWorkouts( page: $page limit: $limit tagIds: $tagIds exerciseIds: $exerciseIds metconFormat: $metconFormat ) { __typename data { __typename id name format metconFormat formatHeader restInRemainingTime displayText stimulus constraintType constraintMagnitude timeCap prescriptions { __typename ...HiitLineFields } parts { __typename id order format restAfterSeconds } timingScheme { __typename version segments { __typename rounds phases { __typename durationSeconds direction label } } phases { __typename durationSeconds direction label } } tags { __typename id name } } total page limit totalPages } }"#,
       fragments: [HiitLineFields.self]
     ))
 
@@ -95,6 +95,8 @@ public class HIITWorkoutsQuery: GraphQLQuery {
           .field("name", String?.self),
           .field("format", String?.self),
           .field("metconFormat", GraphQLEnum<WodAiAPI.MetconFormat>?.self),
+          .field("formatHeader", String?.self),
+          .field("restInRemainingTime", Bool.self),
           .field("displayText", String.self),
           .field("stimulus", String.self),
           .field("constraintType", String.self),
@@ -110,6 +112,9 @@ public class HIITWorkoutsQuery: GraphQLQuery {
         public var name: String? { __data["name"] }
         public var format: String? { __data["format"] }
         public var metconFormat: GraphQLEnum<WodAiAPI.MetconFormat>? { __data["metconFormat"] }
+        public var formatHeader: String? { __data["formatHeader"] }
+        public var restInRemainingTime: Bool { __data["restInRemainingTime"] }
+        @available(*, deprecated, message: "Render formatHeader (or format) and prescriptions.")
         public var displayText: String { __data["displayText"] }
         public var stimulus: String { __data["stimulus"] }
         public var constraintType: String { __data["constraintType"] }

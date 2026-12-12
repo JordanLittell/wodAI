@@ -988,7 +988,9 @@ final class AssistantViewModel: ObservableObject {
                         parts: hiit.parts.map {
                             HIITPartHeader(id: $0.id, order: $0.order, format: $0.format, restAfterSeconds: $0.restAfterSeconds)
                         },
-                        modified: hiit.modified
+                        modified: hiit.modified,
+                        formatHeader: hiit.formatHeader,
+                        restInRemainingTime: hiit.restInRemainingTime
                     )
                     return AssistantBlock(
                         id: block.order,

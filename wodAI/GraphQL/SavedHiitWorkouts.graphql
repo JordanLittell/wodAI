@@ -9,6 +9,8 @@ query SavedHiitWorkoutsQuery {
       id
       name
       format
+      formatHeader
+      restInRemainingTime
       displayText
       stimulus
       constraintType

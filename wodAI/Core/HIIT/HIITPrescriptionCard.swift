@@ -5,7 +5,8 @@
 //  The WOD card drawn from the piece's movement lines instead of its
 //  whiteboard text: format header, then one row per line (amount, movement,
 //  load). A compound piece lists each part under its own header with the rest
-//  between. When `swapping` is set, tapping a movement's name opens a searchable
+//  between. A timed interval whose work is fixed amounts ends with "Rest in
+//  the remaining time" (`restInRemainingTime`, from the server). When `swapping` is set, tapping a movement's name opens a searchable
 //  list of what it can be swapped for (MovementSwapSheet), and tapping its count
 //  or load opens LineAdjustSheet; a movement that takes a load but has none
 //  written offers "+ Load". Without swapping, `onMovementTap` (the metcon
@@ -20,6 +21,8 @@ struct HIITPrescriptionCard<Accessory: View>: View {
     let format: String?
     let lines: [HIITLine]
     let parts: [HIITPartHeader]
+    /// Ends the lines with "Rest in the remaining time" (the server's `restInRemainingTime`).
+    var restInRemainingTime: Bool = false
     var borderColor: Color = Color("Border")
     var borderWidth: CGFloat = 1
     /// Makes each movement name a swap menu; nil shows plain names.
@@ -46,6 +49,11 @@ struct HIITPrescriptionCard<Accessory: View>: View {
 
             if parts.isEmpty {
                 rows(lines)
+                if restInRemainingTime {
+                    Text("Rest in the remaining time")
+                        .font(.footnote)
+                        .foregroundColor(Color("SecondaryText"))
+                }
             } else {
                 ForEach(Array(parts.sorted { $0.order < $1.order }.enumerated()), id: \.element.id) { index, part in
                     VStack(alignment: .leading, spacing: 8) {

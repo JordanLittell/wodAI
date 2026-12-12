@@ -149,9 +149,10 @@ struct MetconView: View {
             if let workout = viewModel.currentWorkout, !workout.lines.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     HIITPrescriptionCard(
-                        format: workout.format,
+                        format: workout.header,
                         lines: workout.lines,
                         parts: workout.parts,
+                        restInRemainingTime: workout.restInRemainingTime,
                         borderColor: cardBorderColor(for: viewModel.executionState),
                         borderWidth: (viewModel.isExecuting || viewModel.isPaused) ? 1.5 : 1,
                         swapping: viewModel.canSwap && !viewModel.isEditingPiece ? lineSwapping : nil,
@@ -166,6 +167,7 @@ struct MetconView: View {
                     }
                 }
             } else {
+                // Deprecated path: only older workouts without prescription lines.
                 HIITWorkoutCard(
                     format: viewModel.currentWorkout?.format,
                     displayText: viewModel.currentWorkout?.displayText ?? "",

@@ -7,9 +7,9 @@ import WodAiAPI
 public class SavedHiitWorkoutsQuery: GraphQLQuery {
   public static let operationName: String = "SavedHiitWorkoutsQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "8eeb5b454227852958f97f4ab7a72a698eeef73627af8e0a3a92f4ea66385f38",
+    operationIdentifier: "9e7387c287b013a44f3836cbf84aa6f9e5b78fc14b5d369540b84c68d6b31ef0",
     definition: .init(
-      #"query SavedHiitWorkoutsQuery { savedHiitWorkouts { __typename id savedAt workout { __typename id name format displayText stimulus constraintType constraintMagnitude timeCap prescriptions { __typename ...HiitLineFields } parts { __typename id order format restAfterSeconds } timingScheme { __typename version segments { __typename rounds phases { __typename durationSeconds direction label } } phases { __typename durationSeconds direction label } } tags { __typename id name } } } }"#,
+      #"query SavedHiitWorkoutsQuery { savedHiitWorkouts { __typename id savedAt workout { __typename id name format formatHeader restInRemainingTime displayText stimulus constraintType constraintMagnitude timeCap prescriptions { __typename ...HiitLineFields } parts { __typename id order format restAfterSeconds } timingScheme { __typename version segments { __typename rounds phases { __typename durationSeconds direction label } } phases { __typename durationSeconds direction label } } tags { __typename id name } } } }"#,
       fragments: [HiitLineFields.self]
     ))
 
@@ -58,6 +58,8 @@ public class SavedHiitWorkoutsQuery: GraphQLQuery {
           .field("id", Int.self),
           .field("name", String?.self),
           .field("format", String?.self),
+          .field("formatHeader", String?.self),
+          .field("restInRemainingTime", Bool.self),
           .field("displayText", String.self),
           .field("stimulus", String.self),
           .field("constraintType", String.self),
@@ -72,6 +74,9 @@ public class SavedHiitWorkoutsQuery: GraphQLQuery {
         public var id: Int { __data["id"] }
         public var name: String? { __data["name"] }
         public var format: String? { __data["format"] }
+        public var formatHeader: String? { __data["formatHeader"] }
+        public var restInRemainingTime: Bool { __data["restInRemainingTime"] }
+        @available(*, deprecated, message: "Render formatHeader (or format) and prescriptions.")
         public var displayText: String { __data["displayText"] }
         public var stimulus: String { __data["stimulus"] }
         public var constraintType: String { __data["constraintType"] }

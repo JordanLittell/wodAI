@@ -92,6 +92,8 @@ extension MetconFeedAPI {
             }
         )
         item.metconFormat = workout.metconFormat.flatMap { FeedFormat(rawValue: $0.rawValue) }
+        item.formatHeader = workout.formatHeader
+        item.restInRemainingTime = workout.restInRemainingTime
         return item
     }
 }

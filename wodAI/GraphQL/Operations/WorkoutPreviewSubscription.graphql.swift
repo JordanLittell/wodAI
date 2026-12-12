@@ -205,6 +205,7 @@ public class WorkoutPreviewSubscription: GraphQLSubscription {
           public var name: String? { __data["name"] }
           public var format: String? { __data["format"] }
           public var stimulus: String { __data["stimulus"] }
+          @available(*, deprecated, message: "Render formatHeader (or format) and prescriptions.")
           public var displayText: String { __data["displayText"] }
           public var constraintType: String { __data["constraintType"] }
           public var constraintMagnitude: Int { __data["constraintMagnitude"] }

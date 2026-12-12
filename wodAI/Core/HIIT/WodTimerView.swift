@@ -253,9 +253,10 @@ struct WodTimerView: View {
         if let workout = viewModel.currentWorkout {
             if !workout.lines.isEmpty {
                 HIITPrescriptionCard(
-                    format: workout.format,
+                    format: workout.header,
                     lines: workout.lines,
-                    parts: workout.parts
+                    parts: workout.parts,
+                    restInRemainingTime: workout.restInRemainingTime
                 ) { EmptyView() }
             } else {
                 HIITWorkoutCard(

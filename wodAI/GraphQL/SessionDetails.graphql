@@ -50,6 +50,8 @@ fragment SessionDetails on Workout {
         name
         format
         stimulus
+        formatHeader
+        restInRemainingTime
         displayText
         constraintType
         constraintMagnitude

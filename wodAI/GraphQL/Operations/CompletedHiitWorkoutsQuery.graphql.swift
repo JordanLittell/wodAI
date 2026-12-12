@@ -148,6 +148,7 @@ public class CompletedHiitWorkoutsQuery: GraphQLQuery {
         public var id: Int { __data["id"] }
         public var name: String? { __data["name"] }
         public var format: String? { __data["format"] }
+        @available(*, deprecated, message: "Render formatHeader (or format) and prescriptions.")
         public var displayText: String { __data["displayText"] }
         public var stimulus: String { __data["stimulus"] }
         public var constraintType: String { __data["constraintType"] }
