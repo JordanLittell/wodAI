@@ -10,7 +10,7 @@ query SavedHiitWorkoutsQuery {
       name
       format
       formatHeader
-      restInRemainingTime
+      formatFooter
       displayText
       stimulus
       constraintType

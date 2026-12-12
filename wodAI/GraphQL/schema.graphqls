@@ -894,6 +894,7 @@ type HIITWorkout {
   stimulus: String!
   metconFormat: MetconFormat
   formatHeader: String
+  formatFooter: String
   restInRemainingTime: Boolean!
   modified: Boolean!
   components: [HIITComponent!]!

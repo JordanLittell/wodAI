@@ -5,8 +5,10 @@
 //  The WOD card drawn from the piece's movement lines instead of its
 //  whiteboard text: format header, then one row per line (amount, movement,
 //  load). A compound piece lists each part under its own header with the rest
-//  between. A timed interval whose work is fixed amounts ends with "Rest in
-//  the remaining time" (`restInRemainingTime`, from the server). When `swapping` is set, tapping a movement's name opens a searchable
+//  between. A header of several rows (a timed interval's "For 5 rounds," then
+//  "In 5 minutes complete:") shows the first as the title and the rest as rows
+//  over the lines; a footer ("Rest for 1 minute", "Rest for remaining time")
+//  follows the lines like one more, so the piece reads top to bottom. When `swapping` is set, tapping a movement's name opens a searchable
 //  list of what it can be swapped for (MovementSwapSheet), and tapping its count
 //  or load opens LineAdjustSheet; a movement that takes a load but has none
 //  written offers "+ Load". Without swapping, `onMovementTap` (the metcon
@@ -21,8 +23,8 @@ struct HIITPrescriptionCard<Accessory: View>: View {
     let format: String?
     let lines: [HIITLine]
     let parts: [HIITPartHeader]
-    /// Ends the lines with "Rest in the remaining time" (the server's `restInRemainingTime`).
-    var restInRemainingTime: Bool = false
+    /// The row after the lines (the server's `formatFooter`).
+    var footer: String? = nil
     var borderColor: Color = Color("Border")
     var borderWidth: CGFloat = 1
     /// Makes each movement name a swap menu; nil shows plain names.
@@ -36,9 +38,10 @@ struct HIITPrescriptionCard<Accessory: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            let header = HIITPrescriptionHeader.rows(format)
             HStack(alignment: .top) {
-                if let format {
-                    Text(format)
+                if let title = header.first {
+                    Text(title)
                         .font(.subheadline)
                         .fontWeight(.bold)
                         .foregroundColor(Color("PrimaryText"))
@@ -48,11 +51,14 @@ struct HIITPrescriptionCard<Accessory: View>: View {
             }
 
             if parts.isEmpty {
-                rows(lines)
-                if restInRemainingTime {
-                    Text("Rest in the remaining time")
-                        .font(.footnote)
-                        .foregroundColor(Color("SecondaryText"))
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(Array(header.dropFirst().enumerated()), id: \.offset) { _, row in
+                        instruction(row)
+                    }
+                    rows(lines)
+                    if let footer {
+                        instruction(footer)
+                    }
                 }
             } else {
                 ForEach(Array(parts.sorted { $0.order < $1.order }.enumerated()), id: \.element.id) { index, part in
@@ -79,6 +85,13 @@ struct HIITPrescriptionCard<Accessory: View>: View {
             RoundedRectangle(cornerRadius: 16)
                 .stroke(borderColor, lineWidth: borderWidth)
         )
+    }
+
+    /// A header or footer row, written like a movement line.
+    private func instruction(_ text: String) -> some View {
+        Text(text)
+            .font(.body.weight(.semibold))
+            .foregroundColor(Color("PrimaryText"))
     }
 
     private func rows(_ lines: [HIITLine]) -> some View {
@@ -180,6 +193,14 @@ struct HIITPrescriptionCard<Accessory: View>: View {
                 .font(.body)
                 .foregroundColor(Color("PrimaryText"))
         }
+    }
+}
+
+enum HIITPrescriptionHeader {
+    /// The header's rows: the server splits a timed interval's into two with a
+    /// newline ("For 5 rounds,\nIn 5 minutes complete:"); others are one row.
+    static func rows(_ format: String?) -> [String] {
+        (format ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 }
 

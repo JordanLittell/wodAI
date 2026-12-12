@@ -990,7 +990,7 @@ final class AssistantViewModel: ObservableObject {
                         },
                         modified: hiit.modified,
                         formatHeader: hiit.formatHeader,
-                        restInRemainingTime: hiit.restInRemainingTime
+                        formatFooter: hiit.formatFooter
                     )
                     return AssistantBlock(
                         id: block.order,

@@ -256,7 +256,7 @@ struct WodTimerView: View {
                     format: workout.header,
                     lines: workout.lines,
                     parts: workout.parts,
-                    restInRemainingTime: workout.restInRemainingTime
+                    footer: workout.formatFooter
                 ) { EmptyView() }
             } else {
                 HIITWorkoutCard(

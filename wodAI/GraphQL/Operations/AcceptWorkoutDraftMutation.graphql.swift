@@ -7,7 +7,7 @@ import WodAiAPI
 public class AcceptWorkoutDraftMutation: GraphQLMutation {
   public static let operationName: String = "AcceptWorkoutDraft"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "f71b71a3da861fd5fabfe8a80b7e77d9b105e369cb8a0892fd316d9747071557",
+    operationIdentifier: "85d4ce0b3089851fad1e0f8c2c825a752663fa109d0bb3aadf244ddfcebd1c11",
     definition: .init(
       #"mutation AcceptWorkoutDraft($id: ID!) { acceptWorkoutDraft(id: $id) { __typename ...SessionDetails } }"#,
       fragments: [HiitLineFields.self, SessionDetails.self]

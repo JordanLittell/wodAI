@@ -152,7 +152,7 @@ struct MetconView: View {
                         format: workout.header,
                         lines: workout.lines,
                         parts: workout.parts,
-                        restInRemainingTime: workout.restInRemainingTime,
+                        footer: workout.formatFooter,
                         borderColor: cardBorderColor(for: viewModel.executionState),
                         borderWidth: (viewModel.isExecuting || viewModel.isPaused) ? 1.5 : 1,
                         swapping: viewModel.canSwap && !viewModel.isEditingPiece ? lineSwapping : nil,

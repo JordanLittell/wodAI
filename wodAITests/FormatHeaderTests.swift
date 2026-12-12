@@ -31,3 +31,15 @@ struct FormatHeaderTests {
         #expect(item(format: nil, formatHeader: nil).header == nil)
     }
 }
+
+struct PrescriptionHeaderRowsTests {
+    @Test func splitsATimedIntervalIntoRows() {
+        #expect(HIITPrescriptionHeader.rows("For 5 rounds,\nIn 5 minutes complete:") == ["For 5 rounds,", "In 5 minutes complete:"])
+    }
+
+    @Test func keepsOtherHeadersOnOneRow() {
+        #expect(HIITPrescriptionHeader.rows("For Time, 15:00 cap") == ["For Time, 15:00 cap"])
+        #expect(HIITPrescriptionHeader.rows(nil).isEmpty)
+        #expect(HIITPrescriptionHeader.rows("").isEmpty)
+    }
+}

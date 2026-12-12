@@ -10,7 +10,7 @@ query HIITWorkoutsQuery($page: Int, $limit: Int, $tagIds: [Int!], $exerciseIds: 
       format
       metconFormat
       formatHeader
-      restInRemainingTime
+      formatFooter
       displayText
       stimulus
       constraintType

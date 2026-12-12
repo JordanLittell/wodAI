@@ -98,7 +98,7 @@ struct SavedWorkoutsView: View {
                                 workoutId: item.workout.id,
                                 format: item.workout.format,
                                 formatHeader: item.workout.formatHeader,
-                                restInRemainingTime: item.workout.restInRemainingTime,
+                                formatFooter: item.workout.formatFooter,
                                 displayText: item.workout.displayText,
                                 stimulus: item.workout.stimulus,
                                 constraintType: item.workout.constraintType,
@@ -136,7 +136,7 @@ struct SavedHiitEntry: Identifiable {
     let workoutId: Int
     let format: String?
     var formatHeader: String? = nil
-    var restInRemainingTime: Bool = false
+    var formatFooter: String? = nil
     let displayText: String
     let stimulus: String
     let constraintType: String
@@ -221,7 +221,7 @@ extension SavedHiitEntry {
             lines: lines,
             parts: parts,
             formatHeader: formatHeader,
-            restInRemainingTime: restInRemainingTime
+            formatFooter: formatFooter
         )
     }
 }

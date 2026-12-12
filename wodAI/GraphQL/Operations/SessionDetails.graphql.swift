@@ -6,7 +6,7 @@ import WodAiAPI
 
 public struct SessionDetails: WodAiAPI.SelectionSet, Fragment {
   public static var fragmentDefinition: StaticString {
-    #"fragment SessionDetails on Workout { __typename id name description stimulus coaching scheduledDate createdAt source optional blocks { __typename order ... on StrengthWorkout { id name stimulus instructions components { __typename id order reps weight rpe completedAt completedReps completedWeight completedRpe exercise { __typename name muscleGroups videoUrl } } } ... on WorkoutHiitPiece { id pieceStimulus completion { __typename id completedAt } hiitWorkout { __typename id name format stimulus formatHeader restInRemainingTime displayText constraintType constraintMagnitude timeCap modified prescriptions { __typename ...HiitLineFields } parts { __typename id order format restAfterSeconds } timingScheme { __typename version segments { __typename rounds phases { __typename durationSeconds direction label } } phases { __typename durationSeconds direction label } } } } } }"#
+    #"fragment SessionDetails on Workout { __typename id name description stimulus coaching scheduledDate createdAt source optional blocks { __typename order ... on StrengthWorkout { id name stimulus instructions components { __typename id order reps weight rpe completedAt completedReps completedWeight completedRpe exercise { __typename name muscleGroups videoUrl } } } ... on WorkoutHiitPiece { id pieceStimulus completion { __typename id completedAt } hiitWorkout { __typename id name format stimulus formatHeader formatFooter displayText constraintType constraintMagnitude timeCap modified prescriptions { __typename ...HiitLineFields } parts { __typename id order format restAfterSeconds } timingScheme { __typename version segments { __typename rounds phases { __typename durationSeconds direction label } } phases { __typename durationSeconds direction label } } } } } }"#
   }
 
   public let __data: DataDict
@@ -192,7 +192,7 @@ public struct SessionDetails: WodAiAPI.SelectionSet, Fragment {
           .field("format", String?.self),
           .field("stimulus", String.self),
           .field("formatHeader", String?.self),
-          .field("restInRemainingTime", Bool.self),
+          .field("formatFooter", String?.self),
           .field("displayText", String.self),
           .field("constraintType", String.self),
           .field("constraintMagnitude", Int.self),
@@ -208,7 +208,7 @@ public struct SessionDetails: WodAiAPI.SelectionSet, Fragment {
         public var format: String? { __data["format"] }
         public var stimulus: String { __data["stimulus"] }
         public var formatHeader: String? { __data["formatHeader"] }
-        public var restInRemainingTime: Bool { __data["restInRemainingTime"] }
+        public var formatFooter: String? { __data["formatFooter"] }
         @available(*, deprecated, message: "Render formatHeader (or format) and prescriptions.")
         public var displayText: String { __data["displayText"] }
         public var constraintType: String { __data["constraintType"] }

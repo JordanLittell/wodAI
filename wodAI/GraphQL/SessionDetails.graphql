@@ -51,7 +51,7 @@ fragment SessionDetails on Workout {
         format
         stimulus
         formatHeader
-        restInRemainingTime
+        formatFooter
         displayText
         constraintType
         constraintMagnitude
