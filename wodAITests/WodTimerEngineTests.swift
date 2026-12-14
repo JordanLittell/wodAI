@@ -149,4 +149,56 @@ struct WodTimerEngineTests {
         #expect(WodTimerConfig.fallback(timeCap: 900).readout(atElapsed: 0).displaySeconds == 900)
         #expect(WodTimerConfig.fallback(timeCap: nil).readout(atElapsed: 100).displaySeconds == 100)
     }
+
+    // MARK: - Interval cues
+
+    /// Every cue a clock ticking ten times a second would play, with the
+    /// elapsed second it lands on.
+    private func cues(_ config: WodTimerConfig, through end: TimeInterval) -> [(Int, TimerCue)] {
+        var played: [(Int, TimerCue)] = []
+        var previous: TimeInterval = 0
+        for step in 1...Int(end * 10) {
+            let now = TimeInterval(step) / 10
+            if let cue = config.cue(from: previous, to: now) { played.append((Int(now.rounded()), cue)) }
+            previous = now
+        }
+        return played
+    }
+
+    @Test func tabataBeepsFourLowThenHighAtEachChange() {
+        let played = cues(tabata, through: 31)
+        // Work ends at 20: ticks at 16-19, go at 20. Rest ends at 30.
+        #expect(played.map(\.0) == [16, 17, 18, 19, 20, 26, 27, 28, 29, 30])
+        #expect(played.map(\.1) == [.tick, .tick, .tick, .tick, .go, .tick, .tick, .tick, .tick, .go])
+    }
+
+    @Test func theWorkoutsEndBeepsTimeUp() {
+        let played = cues(.forTime(timeCap: 60), through: 60)
+        #expect(played.map(\.0) == [56, 57, 58, 59, 60])
+        #expect(played.last?.1 == .go)
+    }
+
+    @Test func nothingBeepsAtTheStartOrInAnOpenEndedClock() {
+        #expect(tabata.cue(from: 0, to: 0.1) == nil)
+        #expect(tabata.cue(from: 5, to: 5) == nil)
+        #expect(cues(.forTime(timeCap: nil), through: 120).isEmpty)
+    }
+
+    @Test func aShortPhaseOnlyTicksWithinItself() {
+        // A 3s phase after a 10s one: its ticks at 11 and 12, never 9 or 10
+        // (10 is the first phase's go).
+        let config = WodTimerConfig(segments: [TimerSegment(rounds: 1, phases: [
+            TimerPhase(duration: 10, direction: .down, label: nil),
+            TimerPhase(duration: 3, direction: .down, label: nil)
+        ])])
+        let played = cues(config, through: 13)
+        #expect(played.map(\.0) == [6, 7, 8, 9, 10, 11, 12, 13])
+        #expect(played.filter { $0.1 == .go }.map(\.0) == [10, 13])
+    }
+
+    @Test func aSkippedClockPlaysGoOverATick() {
+        // A late tick that jumps from 18.5 past 20 plays the change, not a tick.
+        #expect(tabata.cue(from: 18.5, to: 20.2) == .go)
+        #expect(tabata.cue(from: 15.9, to: 16.0) == .tick)
+    }
 }

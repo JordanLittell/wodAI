@@ -188,3 +188,58 @@ extension WodTimerConfig {
         }
     }
 }
+
+// MARK: - Interval cues
+
+/// A sound the timer plays as an interval ends: a low `tick` on each of the
+/// last few seconds, then a higher `go` the moment the next interval starts
+/// (or the workout's time is up).
+enum TimerCue: Equatable {
+    case tick
+    case go
+}
+
+extension WodTimerConfig {
+    /// Low ticks on these seconds left in an interval; the `go` lands on 0,
+    /// so the athlete hears five beeps, the last one higher.
+    static let cueTickSeconds: [TimeInterval] = [4, 3, 2, 1]
+
+    /// Where every timed phase ends, in elapsed seconds, with the phase's
+    /// length. The last is the end of the workout. Stops at an open-ended
+    /// phase, which never ends on its own.
+    var phaseEnds: [(end: TimeInterval, duration: TimeInterval)] {
+        var ends: [(end: TimeInterval, duration: TimeInterval)] = []
+        var cursor: TimeInterval = 0
+        for segment in segments {
+            for _ in 0..<max(0, segment.rounds) {
+                for phase in segment.phases {
+                    guard let duration = phase.duration else { return ends }
+                    guard duration > 0 else { continue }
+                    cursor += duration
+                    ends.append((cursor, duration))
+                }
+            }
+        }
+        return ends
+    }
+
+    /// The cue whose moment falls after `previous` and at or before `current`
+    /// elapsed seconds, so a clock ticking a few times a second plays each one
+    /// once. A tick that would fall at or before its phase's start is left
+    /// out (a phase shorter than the ticks). If the clock skipped past more
+    /// than one cue, `go` wins.
+    func cue(from previous: TimeInterval, to current: TimeInterval) -> TimerCue? {
+        guard current > previous else { return nil }
+        let lead = Self.cueTickSeconds.max() ?? 0
+        var found: TimerCue?
+        for (end, duration) in phaseEnds {
+            if end - lead > current { break }
+            if previous < end, end <= current { return .go }
+            for left in Self.cueTickSeconds where left < duration {
+                let moment = end - left
+                if previous < moment, moment <= current { found = .tick }
+            }
+        }
+        return found
+    }
+}
