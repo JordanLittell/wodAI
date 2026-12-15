@@ -63,8 +63,13 @@ struct WodTimerView: View {
 
             Spacer()
 
-            tapButton(title: "Cancel", systemImage: "xmark", tint: Color("Error")) {
-                viewModel.cancelCountdown()
+            HStack(spacing: 12) {
+                tapButton(title: "Cancel", systemImage: "xmark", tint: Color("Error")) {
+                    viewModel.cancelCountdown()
+                }
+                tapButton(title: "Start now", systemImage: "forward.fill", tint: Color("BrandPrimary")) {
+                    viewModel.skipCountdown()
+                }
             }
             .padding(.horizontal)
             .padding(.bottom, 24)

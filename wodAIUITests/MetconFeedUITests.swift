@@ -19,6 +19,18 @@ final class MetconFeedUITests: XCTestCase {
         app.launch()
     }
 
+    func testStartNowSkipsTheGetReadyCountdown() {
+        let start = app.buttons["Start"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        start.tap()
+        XCTAssertTrue(app.staticTexts["GET READY"].waitForExistence(timeout: 3))
+
+        app.buttons["Start now"].tap()
+        // The clock runs at once rather than after the 10 s countdown.
+        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 2))
+        XCTAssertFalse(app.staticTexts["GET READY"].exists)
+    }
+
     func testTheFeedCyclesMetcons() {
         let first = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'UI Metcon'")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 5))

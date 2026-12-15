@@ -375,6 +375,14 @@ class HIITWorkoutViewModel: ObservableObject {
         executionState = .idle
     }
 
+    /// Skip the rest of the get-ready countdown: "go" now.
+    func skipCountdown() {
+        guard isCountingDown else { return }
+        timerCancellable?.cancel()
+        cueFeedback.play(.go)
+        beginRunning()
+    }
+
     /// Countdown fired: begin the actual workout clock.
     private func beginRunning() {
         timerCancellable?.cancel()
