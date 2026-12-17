@@ -162,8 +162,12 @@ class HIITWorkoutViewModel: ObservableObject {
     /// the WOD it holds. A result for that WOD is logged against the piece so
     /// the session shows it done after a reload.
     private let scheduledPiece: (pieceId: Int, workoutId: Int)?
-    private let countdownFeedback = CountdownFeedback()
+    private let cueFeedback = TimerCueFeedback()
     private var lastCountdownTick: Int?
+    /// Elapsed seconds at the clock's last tick, so each interval cue plays
+    /// once, and the whole second last shown.
+    private var lastCueElapsed: TimeInterval = 0
+    private var lastShownSecond = 0
 
     /// `pieceId` is the session's WorkoutHiitPiece id when the metcon is
     /// opened from a scheduled session; nil elsewhere (e.g. saved workouts).
@@ -370,7 +374,7 @@ class HIITWorkoutViewModel: ObservableObject {
         setScreenAwake(true)
         // Give the remembered device the countdown to reconnect.
         Task { @MainActor in SensorManager.shared.prepareForWorkout() }
-        countdownFeedback.prepare()
+        cueFeedback.start()
         lastCountdownTick = nil
         executionState = .countingDown(endTime: Date().addingTimeInterval(Self.getReadySeconds))
         startCountdownTimer()
@@ -380,8 +384,16 @@ class HIITWorkoutViewModel: ObservableObject {
     func cancelCountdown() {
         setScreenAwake(false)
         timerCancellable?.cancel()
-        countdownFeedback.reset()
+        cueFeedback.stop()
         executionState = .idle
+    }
+
+    /// Skip the rest of the get-ready countdown: "go" now.
+    func skipCountdown() {
+        guard isCountingDown else { return }
+        timerCancellable?.cancel()
+        cueFeedback.play(.go)
+        beginRunning()
     }
 
     /// Countdown fired: begin the actual workout clock.
@@ -391,6 +403,8 @@ class HIITWorkoutViewModel: ObservableObject {
         runStartedAt = now
         runEndedAt = nil
         executionState = .running(startTime: now, priorElapsed: 0)
+        lastCueElapsed = 0
+        lastShownSecond = 0
         startTimer()
         startSensorRecording()
     }
@@ -399,7 +413,7 @@ class HIITWorkoutViewModel: ObservableObject {
         // Fire the first tick immediately — the publisher's first tick is delayed.
         if let remaining = countdownRemaining {
             lastCountdownTick = remaining
-            countdownFeedback.playTick()
+            countdownSecond(remaining)
         }
         // Fine interval so "go" lands on time and each integer boundary is caught.
         timerCancellable = Timer.publish(every: 0.1, on: .main, in: .common)
@@ -408,32 +422,46 @@ class HIITWorkoutViewModel: ObservableObject {
                 guard let self, case .countingDown = self.executionState else { return }
                 let remaining = self.countdownRemaining ?? 0
                 if remaining <= 0 {
-                    self.countdownFeedback.playGo()
+                    self.cueFeedback.play(.go)
                     self.beginRunning()
                     return
                 }
                 if remaining != self.lastCountdownTick {
                     self.lastCountdownTick = remaining
-                    self.countdownFeedback.playTick()
+                    self.countdownSecond(remaining)
                     self.objectWillChange.send()
                 }
             }
     }
 
+    /// The get-ready countdown taps every second and beeps on the last ones,
+    /// the same as the end of an interval, so "go" is the fifth beep.
+    private func countdownSecond(_ remaining: Int) {
+        if WodTimerConfig.cueTickSeconds.contains(TimeInterval(remaining)) {
+            cueFeedback.play(.tick)
+        } else {
+            cueFeedback.tap()
+        }
+    }
+
     func pauseExecution() {
         let elapsed = elapsedSeconds
         timerCancellable?.cancel()
+        cueFeedback.stop()
         executionState = .paused(elapsed: elapsed)
     }
 
     func resumeExecution() {
         let prior = elapsedSeconds
+        cueFeedback.start()
         executionState = .running(startTime: Date(), priorElapsed: prior)
+        lastCueElapsed = prior
         startTimer()
     }
 
     func exitExecution() {
         timerCancellable?.cancel()
+        cueFeedback.stop()
         executionState = .idle
         setScreenAwake(false)
         abandonSensorRecording()
@@ -444,6 +472,8 @@ class HIITWorkoutViewModel: ObservableObject {
         // Capture the finished workout + elapsed time BEFORE resetting to idle,
         // so the completion screen can seed the recorded result.
         let captured = elapsedSeconds
+        // Long enough for a time's-up beep to finish.
+        cueFeedback.stop(after: 0.8)
         setScreenAwake(false)
         guard let workout = currentWorkout else {
             executionState = .idle
@@ -467,16 +497,28 @@ class HIITWorkoutViewModel: ObservableObject {
         completionDraft = draft
     }
 
+    /// Ticks ten times a second so interval beeps land on time, but redraws
+    /// only when the shown second changes.
     private func startTimer() {
-        timerCancellable = Timer.publish(every: 1, on: .main, in: .common)
+        timerCancellable = Timer.publish(every: 0.1, on: .main, in: .common)
             .autoconnect()
             .sink { [weak self] _ in
                 guard let self else { return }
-                if self.readout.isComplete {
+                let elapsed = self.elapsedSeconds
+                let config = self.activeConfig
+                if let cue = config.cue(from: self.lastCueElapsed, to: elapsed) {
+                    self.cueFeedback.play(cue)
+                }
+                self.lastCueElapsed = elapsed
+                if config.readout(atElapsed: elapsed).isComplete {
                     self.finishExecution()
                     return
                 }
-                self.objectWillChange.send()
+                let second = Int(elapsed)
+                if second != self.lastShownSecond {
+                    self.lastShownSecond = second
+                    self.objectWillChange.send()
+                }
             }
     }
 
