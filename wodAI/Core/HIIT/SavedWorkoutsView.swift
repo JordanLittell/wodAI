@@ -97,6 +97,8 @@ struct SavedWorkoutsView: View {
                                 savedAt: DateParser().parseDate(item.savedAt) ?? Date(),
                                 workoutId: item.workout.id,
                                 format: item.workout.format,
+                                formatHeader: item.workout.formatHeader,
+                                formatFooter: item.workout.formatFooter,
                                 displayText: item.workout.displayText,
                                 stimulus: item.workout.stimulus,
                                 constraintType: item.workout.constraintType,
@@ -133,6 +135,8 @@ struct SavedHiitEntry: Identifiable {
     let savedAt: Date
     let workoutId: Int
     let format: String?
+    var formatHeader: String? = nil
+    var formatFooter: String? = nil
     let displayText: String
     let stimulus: String
     let constraintType: String
@@ -215,7 +219,9 @@ extension SavedHiitEntry {
             tags: tags,
             name: name,
             lines: lines,
-            parts: parts
+            parts: parts,
+            formatHeader: formatHeader,
+            formatFooter: formatFooter
         )
     }
 }

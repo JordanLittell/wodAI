@@ -39,6 +39,19 @@ struct HIITWorkoutItem: Identifiable, Hashable {
     /// The classified scheme the feed's Format menu filters on; nil when the
     /// server hasn't classified it (or the workout didn't come from the feed).
     var metconFormat: FeedFormat? = nil
+    /// The header the server builds from the classified format and the timer
+    /// ("AMRAP 20", "E2MOM 16", "For Time, 15:00 cap"; a timed interval is two
+    /// rows split by a newline, "For 5 rounds,\nIn 5 minutes complete:"); nil
+    /// when it can't, and `header` falls back to `format`. Display only:
+    /// `format` still drives logic (completion kind, analytics).
+    var formatHeader: String? = nil
+
+    /// The row after the lines, for a timed interval: "Rest for 1 minute" or
+    /// "Rest for remaining time"; nil otherwise.
+    var formatFooter: String? = nil
+
+    /// What the prescription card shows above the lines.
+    var header: String? { formatHeader ?? format }
 
     /// What to call it on screen: its name when it has one, otherwise
     /// "Metcon". A named workout implies it's a metcon, so the name wins.

@@ -7,7 +7,7 @@ import WodAiAPI
 public class WeekSessionsQuery: GraphQLQuery {
   public static let operationName: String = "WeekSessions"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "3886d2c20e4aa9848ae0893305b7cce86cb5452c17bee0439c22638013ee1a83",
+    operationIdentifier: "b8443ac9d400e3a815f233b2b74b59f4ecbb55874ca4ab456d9f9df11672e08a",
     definition: .init(
       #"query WeekSessions($startDate: DateTime!, $endDate: DateTime!) { getWorkoutsByDateRange(startDate: $startDate, endDate: $endDate) { __typename ...SessionDetails } }"#,
       fragments: [HiitLineFields.self, SessionDetails.self]
