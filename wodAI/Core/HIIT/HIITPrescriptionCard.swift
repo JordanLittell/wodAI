@@ -96,7 +96,7 @@ struct HIITPrescriptionCard<Accessory: View>: View {
 
     private func rows(_ lines: [HIITLine]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            ForEach(lines.sorted { $0.line < $1.line }) { line in
+            ForEach(lines.sorted(by: HIITLine.readingOrder)) { line in
                 row(line)
             }
         }

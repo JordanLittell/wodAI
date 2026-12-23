@@ -7,7 +7,7 @@ import WodAiAPI
 public class HIITWorkoutsQuery: GraphQLQuery {
   public static let operationName: String = "HIITWorkoutsQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "eed7225ed7bc35ddfa066025d6ac69ad08adfb5400dea517040e28b1a22850b6",
+    operationIdentifier: "941940520cccb236c8aa457c4431e9092da0bd6cc72d138baddccaf1e8bb4c59",
     definition: .init(
       #"query HIITWorkoutsQuery($page: Int, $limit: Int, $tagIds: [Int!], $exerciseIds: [Int!], $metconFormat: MetconFormat) { hiitWorkouts( page: $page limit: $limit tagIds: $tagIds exerciseIds: $exerciseIds metconFormat: $metconFormat ) { __typename data { __typename id name format metconFormat formatHeader formatFooter displayText stimulus constraintType constraintMagnitude timeCap prescriptions { __typename ...HiitLineFields } parts { __typename id order format restAfterSeconds } timingScheme { __typename version segments { __typename rounds phases { __typename durationSeconds direction label } } phases { __typename durationSeconds direction label } } tags { __typename id name } } total page limit totalPages } }"#,
       fragments: [HiitLineFields.self]
@@ -138,6 +138,7 @@ public class HIITWorkoutsQuery: GraphQLQuery {
             .fragment(HiitLineFields.self),
           ] }
 
+          public var id: Int { __data["id"] }
           public var line: Int { __data["line"] }
           public var partId: Int? { __data["partId"] }
           public var amount: Double? { __data["amount"] }

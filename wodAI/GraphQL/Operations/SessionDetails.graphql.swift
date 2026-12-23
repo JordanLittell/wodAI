@@ -232,6 +232,7 @@ public struct SessionDetails: WodAiAPI.SelectionSet, Fragment {
             .fragment(HiitLineFields.self),
           ] }
 
+          public var id: Int { __data["id"] }
           public var line: Int { __data["line"] }
           public var partId: Int? { __data["partId"] }
           public var amount: Double? { __data["amount"] }
