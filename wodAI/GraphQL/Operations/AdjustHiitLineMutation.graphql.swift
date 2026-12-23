@@ -7,7 +7,7 @@ import WodAiAPI
 public class AdjustHiitLineMutation: GraphQLMutation {
   public static let operationName: String = "AdjustHiitLine"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "2c9aee8459a93fd0db26beba07e451428a39e01e1fc5901cbccbcdbb262eddc1",
+    operationIdentifier: "f3a5f9bb3fd5f819065ee9cd91d4c9b7cf7d2f57fc4dcc57e3186dc221bd7b75",
     definition: .init(
       #"mutation AdjustHiitLine($pieceId: Int!, $line: Int!, $partId: Int, $amount: Float, $load: Float, $clearLoad: Boolean) { adjustHiitLine( pieceId: $pieceId line: $line partId: $partId amount: $amount load: $load clearLoad: $clearLoad ) { __typename id displayText modified prescriptions { __typename ...HiitLineFields } } }"#,
       fragments: [HiitLineFields.self]
@@ -98,6 +98,7 @@ public class AdjustHiitLineMutation: GraphQLMutation {
           .fragment(HiitLineFields.self),
         ] }
 
+        public var id: Int { __data["id"] }
         public var line: Int { __data["line"] }
         public var partId: Int? { __data["partId"] }
         public var amount: Double? { __data["amount"] }

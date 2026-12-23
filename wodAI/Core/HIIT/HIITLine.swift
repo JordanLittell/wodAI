@@ -15,7 +15,8 @@ import Foundation
 import WodAiAPI
 
 struct HIITLine: Identifiable, Hashable {
-    /// The prescription's line number; unique within its part.
+    /// The prescription's line number in the workout's text. Not unique: a ladder
+    /// written out round by round, or several movements on one line, share one.
     let line: Int
     /// The part this line belongs to on a compound piece; nil otherwise.
     let partId: Int?
@@ -32,11 +33,19 @@ struct HIITLine: Identifiable, Hashable {
     let loadUnit: String?
     /// What load the movement can carry (the server's LoadKind: weight, height); empty when none.
     var loads: [String] = []
+    /// The prescription's row id on the server; nil for lines made on the device.
+    var prescriptionId: Int? = nil
 
     /// Whether the line can be given a load: the movement takes one, or one is already written.
     var takesLoad: Bool { load != nil || !loads.isEmpty }
 
-    var id: String { "\(partId ?? 0)-\(line)" }
+    /// The row's identity in lists: the prescription id, since line numbers repeat.
+    var id: String { prescriptionId.map { "p\($0)" } ?? "\(partId ?? 0)-\(line)" }
+
+    /// The order lines read in: by line, then as the server stored them.
+    static func readingOrder(_ a: HIITLine, _ b: HIITLine) -> Bool {
+        a.line != b.line ? a.line < b.line : (a.prescriptionId ?? 0) < (b.prescriptionId ?? 0)
+    }
 
     /// "12 Cal", "400m", "Max Reps"; nil when there's no number to show.
     var amountText: String? {
@@ -89,7 +98,8 @@ extension HIITLine {
             max: f.max,
             load: f.load,
             loadUnit: f.loadUnit?.rawValue,
-            loads: f.exercise.loads.map(\.rawValue)
+            loads: f.exercise.loads.map(\.rawValue),
+            prescriptionId: f.id
         )
     }
 }
@@ -123,7 +133,8 @@ extension SwapOption {
             amountUnit: o.amountUnit.rawValue,
             max: o.max,
             load: o.load,
-            loadUnit: o.loadUnit?.rawValue
+            loadUnit: o.loadUnit?.rawValue,
+            prescriptionId: line.prescriptionId
         ))
     }
 }
@@ -137,7 +148,7 @@ extension HIITLine {
         return HIITLine(
             line: line, partId: partId, exerciseId: exerciseId, name: name, patterns: patterns,
             amount: amount ?? self.amount, amountUnit: amountUnit, max: max,
-            load: newLoad, loadUnit: newUnit, loads: loads
+            load: newLoad, loadUnit: newUnit, loads: loads, prescriptionId: prescriptionId
         )
     }
 

@@ -2,6 +2,7 @@
 # lists and what a swap replaces. A session piece's copy carries only the
 # athlete's own numbers (no female column).
 fragment HiitLineFields on HIITPrescription {
+  id
   line
   partId
   amount

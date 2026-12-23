@@ -7,7 +7,7 @@ import WodAiAPI
 public class GenerateWorkoutMutation: GraphQLMutation {
   public static let operationName: String = "GenerateWorkout"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "d202cf7152100002ec0f1cb9ae1ffc15b14ebff7096a8ae86cd7a7c8fd30115d",
+    operationIdentifier: "732dd15c49e81a80679d4bae68c58184e8fae44cbd6701d64f9f6c17b7b9c8f6",
     definition: .init(
       #"mutation GenerateWorkout { generate { __typename ...SessionDetails } }"#,
       fragments: [HiitLineFields.self, SessionDetails.self]

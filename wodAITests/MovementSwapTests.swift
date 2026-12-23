@@ -16,6 +16,25 @@ struct MovementSwapTests {
                  amountUnit: unit, max: max, load: load, loadUnit: loadUnit, loads: loads)
     }
 
+    /// Lines sharing a line number (a 45-30-15 read onto one line) are still separate rows.
+    @Test func linesSharingALineNumberAreSeparateRows() {
+        func row(_ id: Int, _ name: String, line: Int = 2) -> HIITLine {
+            HIITLine(line: line, partId: nil, exerciseId: id, name: name, patterns: "", amount: 45,
+                     amountUnit: "reps", max: false, load: nil, loadUnit: nil, prescriptionId: id)
+        }
+        let squat = row(1903, "Overhead Squat")
+        let toes = row(1904, "Toes-to-Bar")
+        let run = row(1800, "Run", line: 3)
+        #expect(squat.id != toes.id)
+        #expect([run, toes, squat].sorted(by: HIITLine.readingOrder).map(\.name) == ["Overhead Squat", "Toes-to-Bar", "Run"])
+    }
+
+    @Test func aPreviewKeepsTheRowItReplaces() {
+        let saved = HIITLine(line: 2, partId: nil, exerciseId: 1, name: "Thruster", patterns: "", amount: 21,
+                             amountUnit: "reps", max: false, load: 95, loadUnit: "lb", prescriptionId: 77)
+        #expect(saved.adjusted(amount: 15).id == saved.id)
+    }
+
     @Test func labelsShowTheConvertedLine() {
         #expect(SwapOption(preview: line("Row", amount: 21, unit: "cal")).label(in: .lb) == "Row · 21 Cal")
         #expect(SwapOption(preview: line("Run", amount: 300, unit: "m")).label(in: .lb) == "Run · 300m")

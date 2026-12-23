@@ -6,7 +6,7 @@ import WodAiAPI
 
 public struct HiitLineFields: WodAiAPI.SelectionSet, Fragment {
   public static var fragmentDefinition: StaticString {
-    #"fragment HiitLineFields on HIITPrescription { __typename line partId amount amountUnit max load loadUnit exercise { __typename id name patterns loads } }"#
+    #"fragment HiitLineFields on HIITPrescription { __typename id line partId amount amountUnit max load loadUnit exercise { __typename id name patterns loads } }"#
   }
 
   public let __data: DataDict
@@ -15,6 +15,7 @@ public struct HiitLineFields: WodAiAPI.SelectionSet, Fragment {
   public static var __parentType: any ApolloAPI.ParentType { WodAiAPI.Objects.HIITPrescription }
   public static var __selections: [ApolloAPI.Selection] { [
     .field("__typename", String.self),
+    .field("id", Int.self),
     .field("line", Int.self),
     .field("partId", Int?.self),
     .field("amount", Double?.self),
@@ -25,6 +26,7 @@ public struct HiitLineFields: WodAiAPI.SelectionSet, Fragment {
     .field("exercise", Exercise.self),
   ] }
 
+  public var id: Int { __data["id"] }
   public var line: Int { __data["line"] }
   public var partId: Int? { __data["partId"] }
   public var amount: Double? { __data["amount"] }

@@ -7,7 +7,7 @@ import WodAiAPI
 public class SavedHiitWorkoutsQuery: GraphQLQuery {
   public static let operationName: String = "SavedHiitWorkoutsQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "9144356a1db86bfbc3a914b399d82068d43bcec62b8c2b2b9dc5d3fb0682c9f9",
+    operationIdentifier: "c54f1146d11b00a76e38f819dc01bc7ebcce3145a44244c4794a4b405a08d997",
     definition: .init(
       #"query SavedHiitWorkoutsQuery { savedHiitWorkouts { __typename id savedAt workout { __typename id name format formatHeader formatFooter displayText stimulus constraintType constraintMagnitude timeCap prescriptions { __typename ...HiitLineFields } parts { __typename id order format restAfterSeconds } timingScheme { __typename version segments { __typename rounds phases { __typename durationSeconds direction label } } phases { __typename durationSeconds direction label } } tags { __typename id name } } } }"#,
       fragments: [HiitLineFields.self]
@@ -100,6 +100,7 @@ public class SavedHiitWorkoutsQuery: GraphQLQuery {
             .fragment(HiitLineFields.self),
           ] }
 
+          public var id: Int { __data["id"] }
           public var line: Int { __data["line"] }
           public var partId: Int? { __data["partId"] }
           public var amount: Double? { __data["amount"] }
