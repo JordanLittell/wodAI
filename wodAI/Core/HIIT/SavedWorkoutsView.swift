@@ -173,9 +173,6 @@ struct SavedHiitCard: View {
                             .background(Color("BrandPrimary").opacity(0.12))
                             .cornerRadius(6)
                     }
-                    Text(entry.stimulus)
-                        .font(.caption)
-                        .foregroundColor(Color("SecondaryText"))
                 }
 
                 Spacer()
