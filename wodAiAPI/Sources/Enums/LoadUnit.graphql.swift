@@ -8,4 +8,5 @@ public enum LoadUnit: String, EnumType {
   case kg = "kg"
   case pood = "pood"
   case `in` = "in"
+  case ft = "ft"
 }

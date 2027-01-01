@@ -52,6 +52,9 @@ enum AnalyticsEvent: Equatable {
     /// The athlete excluded a movement from its movement page (or undid it).
     case movementExcluded(exerciseId: Int, source: String)
     case movementIncluded(exerciseId: Int, source: String)
+    /// The athlete said they don't have a piece a metcon needs (or undid it).
+    case equipmentRemoved(equipmentId: Int, source: String)
+    case equipmentRestored(equipmentId: Int, source: String)
 
     var name: String {
         switch self {
@@ -73,6 +76,8 @@ enum AnalyticsEvent: Equatable {
         case .feedFilterChanged: return "feed_filter_changed"
         case .movementExcluded: return "movement_excluded"
         case .movementIncluded: return "movement_included"
+        case .equipmentRemoved: return "equipment_removed"
+        case .equipmentRestored: return "equipment_restored"
         }
     }
 
@@ -119,6 +124,8 @@ enum AnalyticsEvent: Equatable {
             return ["filter_tags": filterTags, "filter_movement_ids": movementIds]
         case let .movementExcluded(exerciseId, source), let .movementIncluded(exerciseId, source):
             return ["exercise_id": exerciseId, "source": source]
+        case let .equipmentRemoved(equipmentId, source), let .equipmentRestored(equipmentId, source):
+            return ["equipment_id": equipmentId, "source": source]
         }
         if let flow { properties["flow"] = flow }
         return properties

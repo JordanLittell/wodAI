@@ -22,6 +22,10 @@ private final class FakeCatalog {
     var excluded = Set<Int>()
     var exclusionCalls: [(id: Int, excluded: Bool)] = []
     var failExclusion = false
+    /// Equipment ids the gym lacks; pages leave out workouts needing one.
+    var missing = Set<Int>()
+    var equipmentCalls: [(id: Int, available: Bool)] = []
+    var failEquipment = false
     let pageSize: Int
 
     init(count: Int, pageSize: Int = MetconFeedViewModel.pageSize, format: (Int) -> FeedFormat = { $0.isMultiple(of: 2) ? .amrap : .emom }) {
@@ -35,9 +39,16 @@ private final class FakeCatalog {
                     HIITLine(line: line, partId: nil, exerciseId: exerciseId, name: "M\(exerciseId)", patterns: "",
                              amount: 10, amountUnit: "reps", max: false, load: nil, loadUnit: nil)
                 },
-                metconFormat: format(n)
+                metconFormat: format(n),
+                // Everyone needs 1 (Kettlebells); even ones also 2 (Rower).
+                requiredEquipment: Self.equipment(n)
             )
         }
+    }
+
+    static func equipment(_ id: Int) -> [RequiredEquipment] {
+        let kettlebells = RequiredEquipment(id: 1, name: "Kettlebells")
+        return id.isMultiple(of: 2) ? [kettlebells, RequiredEquipment(id: 2, name: "Rower")] : [kettlebells]
     }
 
     var api: MetconFeedAPI {
@@ -50,6 +61,7 @@ private final class FakeCatalog {
                         && (filter.format == nil || w.metconFormat == filter.format)
                         && filter.exerciseIds.allSatisfy { movementIds(w.id).contains($0) }
                         && excluded.isDisjoint(with: movementIds(w.id))
+                        && missing.isDisjoint(with: w.requiredEquipment.map(\.id))
                 }
                 let pages = Int((Double(matching.count) / Double(pageSize)).rounded(.up))
                 let start = (page - 1) * pageSize
@@ -70,6 +82,11 @@ private final class FakeCatalog {
                 if failExclusion { throw GraphQLCallError(message: "down", code: nil) }
                 exclusionCalls.append((id, isExcluded))
                 if isExcluded { excluded.insert(id) } else { excluded.remove(id) }
+            },
+            setEquipmentAvailable: { [unowned self] id, available in
+                if failEquipment { throw GraphQLCallError(message: "down", code: nil) }
+                equipmentCalls.append((id, available))
+                if available { missing.remove(id) } else { missing.insert(id) }
             }
         )
     }
@@ -408,13 +425,16 @@ struct MetconFeedTests {
         held.hold()
         let exclusion = Task { await model.movementExcluded(200, name: "Thrusters") }
         await settle { held.waiting() }
-        await model.next() // to 3, already loaded
+        // To 3, already loaded. Not awaited: its prefetch waits for the held page.
+        let first = Task { await model.next() }
+        await settle { model.current?.id == 3 }
         #expect(model.current?.id == 3)
         let tap = Task { await model.next() } // the last loaded card: must wait, not finish
         await settle { false }
         #expect(model.phase == .showing)
         held.release()
         await exclusion.value
+        await first.value
         await tap.value
         #expect(model.phase == .showing)
         #expect(model.current?.id == 5)
@@ -469,6 +489,97 @@ struct MetconFeedTests {
         // 1 and 3 stay behind the current card; nothing after it can load.
         #expect(model.phase == .failed("down"))
         #expect(catalog.pageCalls.count - calls == 2)
+    }
+
+    // MARK: Equipment
+
+    private let kettlebells = RequiredEquipment(id: 1, name: "Kettlebells")
+    private let rower = RequiredEquipment(id: 2, name: "Rower")
+
+    /// Every card from the current one to the end of the pass.
+    private func rest(of model: MetconFeedViewModel) async -> [Int] {
+        var seen = [model.current?.id].compactMap { $0 }
+        while model.phase == .showing {
+            await model.next()
+            if let id = model.current?.id { seen.append(id) }
+        }
+        return seen
+    }
+
+    @Test func aMissingPieceLeavesTheGymAndDropsWhatNeedsIt() async {
+        let catalog = FakeCatalog(count: 12, pageSize: 4)
+        var events: [AnalyticsEvent] = []
+        let model = feed(catalog, track: { events.append($0) })
+        await model.start()
+        await model.next()
+        #expect(model.current?.id == 2)
+        await model.removeEquipment(rower)
+        #expect(catalog.equipmentCalls.map(\.available) == [false])
+        #expect(model.lastRemovedEquipment == rower)
+        #expect(events.contains(.equipmentRemoved(equipmentId: 2, source: "metcon_feed")))
+        #expect(await rest(of: model) == [3, 5, 7, 9, 11])
+    }
+
+    @Test func undoReturnsToTheCardAndTheRestComeRoundAgain() async {
+        let catalog = FakeCatalog(count: 8, pageSize: 4)
+        var events: [AnalyticsEvent] = []
+        let model = feed(catalog, track: { events.append($0) })
+        await model.start()
+        await model.next()
+        await model.removeEquipment(rower)
+        #expect(model.current?.id == 3)
+        await model.undoRemoveEquipment()
+        #expect(catalog.missing.isEmpty)
+        #expect(model.lastRemovedEquipment == nil)
+        #expect(events.contains(.equipmentRestored(equipmentId: 2, source: "metcon_feed")))
+        let seen = await rest(of: model)
+        #expect(seen.first == 2)
+        #expect(seen.sorted() == Array(2...8)) // 1 was already behind; none repeat
+    }
+
+    @Test func undoBringsBackAFeedItEmptied() async {
+        let catalog = FakeCatalog(count: 3)
+        let model = feed(catalog)
+        await model.start()
+        await model.removeEquipment(kettlebells)
+        #expect(model.phase == .empty)
+        #expect(!model.hasFilters)
+        await model.undoRemoveEquipment()
+        #expect(model.phase == .showing)
+        #expect(await rest(of: model) == [1, 2, 3])
+    }
+
+    @Test func undoAfterAFilterChangeStartsOverWithThePiece() async {
+        let catalog = FakeCatalog(count: 6)
+        let model = feed(catalog)
+        await model.start()
+        await model.removeEquipment(rower)
+        await model.setFilter(.format, to: ResolvedFilterOption(option: FilterOption(format: .amrap)))
+        #expect(model.phase == .empty) // the AMRAPs all need the rower
+        await model.undoRemoveEquipment()
+        #expect(model.items.map(\.id) == [2, 4, 6])
+    }
+
+    @Test func aPieceThatCouldNotBeSavedChangesNothing() async {
+        let catalog = FakeCatalog(count: 4)
+        catalog.failEquipment = true
+        let model = feed(catalog)
+        await model.start()
+        await model.removeEquipment(rower)
+        #expect(model.items.map(\.id) == [1, 2, 3, 4])
+        #expect(model.lastRemovedEquipment == nil)
+        #expect(model.exclusionError != nil)
+    }
+
+    @Test func aFailedEquipmentUndoSaysSo() async {
+        let catalog = FakeCatalog(count: 4)
+        let model = feed(catalog)
+        await model.start()
+        await model.removeEquipment(rower)
+        catalog.failEquipment = true
+        await model.undoRemoveEquipment()
+        #expect(model.exclusionError != nil)
+        #expect(model.items.map(\.id) == [1, 3])
     }
 
     @Test func theFilterBarLoadsAsOne() async {
@@ -605,6 +716,8 @@ struct MetconEventTests {
         #expect(AnalyticsEvent.metconStarted(info).name == "metcon_started")
         #expect(AnalyticsEvent.metconCompleted(info, durationSeconds: nil, rpe: nil, withScore: false).name == "metcon_completed")
         #expect(AnalyticsEvent.feedFilterChanged(filterTags: [], movementIds: []).name == "feed_filter_changed")
+        #expect(AnalyticsEvent.equipmentRemoved(equipmentId: 1, source: "metcon_feed").name == "equipment_removed")
+        #expect(AnalyticsEvent.equipmentRestored(equipmentId: 1, source: "metcon_feed").name == "equipment_restored")
     }
 
     @Test func properties() {

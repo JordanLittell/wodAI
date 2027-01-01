@@ -13,7 +13,8 @@
 //  filter starts a new pass. One page loads at a time; anyone who needs the
 //  next page while it's loading waits for that load. A page that fails to
 //  load stops the feed with the error (Try again starts over) rather than
-//  being retried in a loop. Excluding a movement shifts the server's page
+//  being retried in a loop. Excluding a movement, or taking a piece out of
+//  the gym ("I don't have this"), shifts the server's page
 //  numbers, so the feed re-reads the page count and queues every page again;
 //  workouts already loaded are skipped by id.
 //
@@ -68,6 +69,9 @@ struct MetconFeedAPI {
     var searchMovements: (_ filter: FeedFilter, _ search: String) async throws -> [FeedMovement]
     /// The athlete's Skills exclusion: an excluded movement leaves the feed.
     var setMovementExcluded: (_ exerciseId: Int, _ excluded: Bool) async throws -> Void
+    /// Takes a piece out of the athlete's active gym, or puts it back;
+    /// workouts needing what the gym lacks leave the feed.
+    var setEquipmentAvailable: (_ equipmentId: Int, _ available: Bool) async throws -> Void
 }
 
 @MainActor
@@ -109,7 +113,9 @@ final class MetconFeedViewModel: ObservableObject {
     @Published private(set) var filterBarState: FilterBarState = .loading
     /// The movement just excluded from a movement page; drives the Undo toast.
     @Published private(set) var lastExcluded: FeedMovement?
-    /// Set when Undo fails.
+    /// The piece just taken out of the gym; drives its Undo toast.
+    @Published private(set) var lastRemovedEquipment: RequiredEquipment?
+    /// Set when Undo, or saving a missing piece, fails.
     @Published var exclusionError: String?
 
     static let pageSize = 25
@@ -158,6 +164,17 @@ final class MetconFeedViewModel: ObservableObject {
     private var tagCatalogLoaded = false
     private var isLoadingTagCatalog = false
     private var cardShownAt: Date?
+    private var isSavingEquipment = false
+    /// What the last equipment removal took out of this pass, for its Undo;
+    /// nil once a new pass starts.
+    private var removal: EquipmentRemoval?
+
+    private struct EquipmentRemoval {
+        /// Every workout taken out, so Undo can let them come round again.
+        let droppedIds: Set<Int>
+        /// The card that was showing, if it was one of them.
+        let card: HIITWorkoutItem?
+    }
 
     init(
         api: MetconFeedAPI = .live,
@@ -210,6 +227,7 @@ final class MetconFeedViewModel: ObservableObject {
         pageLoad = nil
         isAdvancing = false
         cardShownAt = nil
+        removal = nil
         phase = .loading
 
         do {
@@ -386,6 +404,8 @@ final class MetconFeedViewModel: ObservableObject {
     func movementExcluded(_ exerciseId: Int, name: String) async {
         track(.movementExcluded(exerciseId: exerciseId, source: "metcon_feed"))
         exclusionError = nil
+        lastRemovedEquipment = nil
+        removal = nil
         lastExcluded = FeedMovement(id: exerciseId, name: name)
 
         if movements.contains(where: { $0.id == exerciseId }) {
@@ -394,17 +414,22 @@ final class MetconFeedViewModel: ObservableObject {
             return
         }
 
-        // Still opening: start over, so every page is read without it.
+        await dropWorkouts { workout in workout.lines.contains { $0.exerciseId == exerciseId } }
+    }
+
+    /// Takes every loaded workout that `leaves` out of the feed, the current
+    /// card included, once the server leaves them out too.
+    private func dropWorkouts(where leaves: (HIITWorkoutItem) -> Bool) async {
+        // Still opening: start over, so every page is read without them.
         if phase == .loading {
             await restart()
             await refreshFilterOptions()
             return
         }
 
-        let contains = { (workout: HIITWorkoutItem) in workout.lines.contains { $0.exerciseId == exerciseId } }
-        let keptBefore = items.prefix(index).filter { !contains($0) }.count
-        items.removeAll(where: contains)
-        stashed = stashed.mapValues { $0.filter { !contains($0) } }
+        let keptBefore = items.prefix(index).filter { !leaves($0) }.count
+        items.removeAll(where: leaves)
+        stashed = stashed.mapValues { $0.filter { !leaves($0) } }
         guard phase == .showing else { return }
         index = keptBefore
 
@@ -434,7 +459,7 @@ final class MetconFeedViewModel: ObservableObject {
         await refreshFilterOptions()
     }
 
-    /// After an exclusion the server's pages leave its workouts out, so its
+    /// After an exclusion (or a change to the gym) the server's pages change, so its
     /// page numbers shift and workouts move onto pages already used. Re-read
     /// the page count and queue every page again; workouts already loaded
     /// are skipped by id. If page 1 can't be read, the old queue stays (some
@@ -485,6 +510,75 @@ final class MetconFeedViewModel: ObservableObject {
     /// The toast timed out.
     func dismissExcludedToast() {
         lastExcluded = nil
+    }
+
+    // MARK: - Equipment the athlete doesn't have
+
+    /// "I don't have this": takes the piece out of the active gym (the server
+    /// makes one, "My gym", when none is active), and every workout that needs
+    /// it out of the feed. Nothing changes if it can't be saved.
+    func removeEquipment(_ equipment: RequiredEquipment) async {
+        guard !isSavingEquipment else { return }
+        isSavingEquipment = true
+        exclusionError = nil
+        do {
+            try await api.setEquipmentAvailable(equipment.id, false)
+        } catch {
+            isSavingEquipment = false
+            exclusionError = "Couldn't take \(equipment.name) out of your gym. Check your connection and try again."
+            return
+        }
+        isSavingEquipment = false
+        track(.equipmentRemoved(equipmentId: equipment.id, source: "metcon_feed"))
+
+        let needsIt = { (workout: HIITWorkoutItem) in workout.requiredEquipment.contains { $0.id == equipment.id } }
+        lastExcluded = nil
+        lastRemovedEquipment = equipment
+        removal = EquipmentRemoval(
+            droppedIds: Set(items.filter(needsIt).map(\.id)),
+            card: current.flatMap { needsIt($0) ? $0 : nil }
+        )
+        await dropWorkouts(where: needsIt)
+    }
+
+    /// Puts the piece back in the gym and returns to the card it took away.
+    /// The other workouts it took come round again later in the pass.
+    func undoRemoveEquipment() async {
+        guard let equipment = lastRemovedEquipment else { return }
+        lastRemovedEquipment = nil
+        do {
+            try await api.setEquipmentAvailable(equipment.id, true)
+        } catch {
+            exclusionError = "Couldn't put back \(equipment.name). You can add it again from Equipment."
+            return
+        }
+        track(.equipmentRestored(equipmentId: equipment.id, source: "metcon_feed"))
+
+        // A pass started since (a filter change) was read without the piece.
+        guard let removal else {
+            async let options: Void = refreshFilterOptions()
+            await restart()
+            await options
+            return
+        }
+        self.removal = nil
+        seenIds.subtract(removal.droppedIds)
+        if let card = removal.card {
+            seenIds.insert(card.id)
+            index = min(index, items.count)
+            items.insert(card, at: index)
+            phase = .showing
+            cardDidAppear()
+        }
+        let thisPass = await renumberPages()
+        guard thisPass == pass else { return }
+        if phase == .showing { await prefetchIfNeeded() }
+        await refreshFilterOptions()
+    }
+
+    /// The toast timed out.
+    func dismissEquipmentToast() {
+        lastRemovedEquipment = nil
     }
 
     private func filtersChanged() async {

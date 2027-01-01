@@ -1,0 +1,8 @@
+# The feed's "I don't have this" (available: false) and its Undo: one piece out
+# of the active gym or back in it. With no active gym, taking one out creates
+# "My gym" with everything else; null when there was nothing to put back.
+mutation SetEquipmentAvailableMutation($equipmentId: Int!, $available: Boolean!) {
+  setEquipmentAvailable(equipmentId: $equipmentId, available: $available) {
+    id
+  }
+}

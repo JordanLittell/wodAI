@@ -60,6 +60,14 @@ extension MetconFeedAPI {
                 SetMovementExcludedMutation(exerciseId: exerciseId, excluded: excluded),
                 operation: "SetMovementExcluded"
             )
+        },
+        setEquipmentAvailable: { equipmentId, available in
+            _ = try await GraphQLCall.perform(
+                SetEquipmentAvailableMutation(equipmentId: equipmentId, available: available),
+                operation: "SetEquipmentAvailable"
+            )
+            // The Equipment page reads the shared manager.
+            await MainActor.run { GymProfileManager.shared.loadProfiles() }
         }
     )
 
@@ -94,6 +102,7 @@ extension MetconFeedAPI {
         item.metconFormat = workout.metconFormat.flatMap { FeedFormat(rawValue: $0.rawValue) }
         item.formatHeader = workout.formatHeader
         item.formatFooter = workout.formatFooter
+        item.requiredEquipment = workout.requiredEquipment.map { RequiredEquipment(id: $0.id, name: $0.name) }
         return item
     }
 }
