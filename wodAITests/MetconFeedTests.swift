@@ -560,6 +560,42 @@ struct MetconFeedTests {
         #expect(model.items.map(\.id) == [2, 4, 6])
     }
 
+    @Test func nothingElseIsRemovedWhileAnUndoIsSaving() async {
+        let catalog = FakeCatalog(count: 6)
+        var api = catalog.api
+        let base = api.setEquipmentAvailable
+        var held: CheckedContinuation<Void, Never>?
+        api.setEquipmentAvailable = { id, available in
+            if available { await withCheckedContinuation { held = $0 } }
+            try await base(id, available)
+        }
+        let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        await model.next()
+        await model.removeEquipment(rower) // takes away 2
+        let undo = Task { await model.undoRemoveEquipment() }
+        await settle { held != nil }
+        await model.removeEquipment(kettlebells) // ignored: the Undo is still saving
+        #expect(model.current?.id == 3)
+        held?.resume()
+        await undo.value
+        // The rower's own card is back, and nothing is missing.
+        #expect(model.current?.id == 2)
+        #expect(catalog.missing.isEmpty)
+        // Once it's saved, pieces can be removed again.
+        await model.removeEquipment(rower)
+        #expect(catalog.missing == [2])
+    }
+
+    @Test func theFixturePickerLeavesOutWhatTheGymLacks() async throws {
+        let fixtures = MetconFeedAPI.fixtures
+        try await fixtures.setEquipmentAvailable(2, false) // Barbell: every Thrusters workout
+        let names = try await fixtures.searchMovements(FeedFilter(), "").map(\.name)
+        try await fixtures.setEquipmentAvailable(2, true)
+        #expect(names.contains("Burpees"))
+        #expect(!names.contains("Thrusters"))
+    }
+
     @Test func aPieceThatCouldNotBeSavedChangesNothing() async {
         let catalog = FakeCatalog(count: 4)
         catalog.failEquipment = true

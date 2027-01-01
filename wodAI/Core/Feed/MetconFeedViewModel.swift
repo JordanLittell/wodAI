@@ -164,6 +164,8 @@ final class MetconFeedViewModel: ObservableObject {
     private var tagCatalogLoaded = false
     private var isLoadingTagCatalog = false
     private var cardShownAt: Date?
+    /// A removal or its Undo is being saved. One at a time, so `removal` is
+    /// always the one the Undo on its way belongs to.
     private var isSavingEquipment = false
     /// What the last equipment removal took out of this pass, for its Undo;
     /// nil once a new pass starts.
@@ -544,11 +546,14 @@ final class MetconFeedViewModel: ObservableObject {
     /// Puts the piece back in the gym and returns to the card it took away.
     /// The other workouts it took come round again later in the pass.
     func undoRemoveEquipment() async {
-        guard let equipment = lastRemovedEquipment else { return }
+        guard let equipment = lastRemovedEquipment, !isSavingEquipment else { return }
         lastRemovedEquipment = nil
+        isSavingEquipment = true
         do {
             try await api.setEquipmentAvailable(equipment.id, true)
+            isSavingEquipment = false
         } catch {
+            isSavingEquipment = false
             exclusionError = "Couldn't put back \(equipment.name). You can add it again from Equipment."
             return
         }

@@ -84,9 +84,10 @@ extension MetconFeedAPI {
                 return Dictionary(grouping: matching.compactMap(\.metconFormat), by: { $0 }).mapValues(\.count)
             },
             searchMovements: { filter, search in
-                let matching = workouts.map(\.id).filter { n in
-                    filter.exerciseIds.allSatisfy { id in movements(n).contains { $0.id == id } }
-                }
+                let matching = workouts.filter { workout in
+                    gym.missing.isDisjoint(with: workout.requiredEquipment.map(\.id))
+                        && filter.exerciseIds.allSatisfy { id in movements(workout.id).contains { $0.id == id } }
+                }.map(\.id)
                 var counts: [FeedMovement: Int] = [:]
                 for n in matching { for m in movements(n) { counts[m, default: 0] += 1 } }
                 return counts
