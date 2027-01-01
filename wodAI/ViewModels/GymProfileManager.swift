@@ -20,6 +20,9 @@ class GymProfileManager: ObservableObject {
     var isLoaded: Bool = false
 
     private let network = Network.shared
+    /// Asked to load while a load was running; that one may miss the latest
+    /// change, so another follows it.
+    private var needsReload = false
 
     private init() {
         if (!isLoaded) {
@@ -30,7 +33,11 @@ class GymProfileManager: ObservableObject {
     // MARK: - Load
 
     func loadProfiles() {
-        guard !isLoading else { return }
+        guard !isLoading else {
+            needsReload = true
+            return
+        }
+        needsReload = false
         isLoading = true
         error = nil
 
@@ -56,6 +63,7 @@ class GymProfileManager: ObservableObject {
                     TelemetryService.captureError(networkError, tags: ["operation": "GymProfiles"])
                     self.error = networkError
                 }
+                if self.needsReload { self.loadProfiles() }
             }
         }
     }

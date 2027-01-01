@@ -82,6 +82,33 @@ final class MetconFeedUITests: XCTestCase {
         XCTAssertTrue(app.buttons["movementChip-Burpees"].exists)
     }
 
+    func testAMissingPieceLeavesTheFeedAndUndoBringsItBack() {
+        let titles = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'UI Metcon'"))
+        XCTAssertTrue(titles.firstMatch.waitForExistence(timeout: 5))
+        let title = titles.firstMatch.label
+
+        // Every fixture needs kettlebells, so without them nothing is left.
+        app.buttons["equipment-Kettlebells"].tap()
+        let missing = app.buttons["I don't have this"]
+        XCTAssertTrue(missing.waitForExistence(timeout: 3))
+        attach("equipment-row")
+        missing.tap()
+        XCTAssertTrue(app.staticTexts["No metcons fit your gym"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Open Equipment"].exists)
+        attach("equipment-removed")
+
+        app.buttons["undoRemoveEquipment"].tap()
+        XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["equipment-Kettlebells"].exists)
+    }
+
+    private func attach(_ name: String) {
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testTheMenuShowsOnlyThisReleasesPages() {
         app.buttons["line.3.horizontal"].firstMatch.tap()
         for label in ["Workout", "Saved", "Equipment", "Skills", "Sign Out"] {

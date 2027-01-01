@@ -12,6 +12,8 @@ struct AddEditGymProfileView: View {
     @State private var name: String = ""
     @State private var selectedEquipment: Set<Equipment> = []
     @State private var showingDeleteAlert = false
+    /// Why the last save or delete failed; the page stays open to try again.
+    @State private var failure: String?
     @State private var profileEquipmentApplied = false
 
     let profile: GymProfile?
@@ -188,12 +190,27 @@ struct AddEditGymProfileView: View {
             Button("Cancel", role: .cancel) { }
             Button("Delete", role: .destructive) {
                 guard let id = profile?.id else { return }
-                profileManager.deleteProfile(id: id) { _ in
-                    dismiss()
-                }
+                profileManager.deleteProfile(id: id, completion: finish)
             }
         } message: {
             Text("Are you sure you want to delete this profile? This action cannot be undone.")
+        }
+        .alert("Something went wrong", isPresented: Binding(
+            get: { failure != nil },
+            set: { if !$0 { failure = nil } }
+        )) {
+            Button("OK", role: .cancel) { }
+        } message: {
+            Text(failure ?? "")
+        }
+    }
+
+    /// Closes once the change is saved; otherwise stays open and says why not.
+    private func finish(_ error: Error?) {
+        if let error {
+            failure = error.localizedDescription
+        } else {
+            dismiss()
         }
     }
 
@@ -219,13 +236,9 @@ struct AddEditGymProfileView: View {
     private func saveProfile() {
         let equipmentIds = selectedEquipment.map { $0.id }
         if let existingProfile = profile {
-            profileManager.updateProfile(id: existingProfile.id, name: name, equipmentIds: equipmentIds) { _ in
-                dismiss()
-            }
+            profileManager.updateProfile(id: existingProfile.id, name: name, equipmentIds: equipmentIds, completion: finish)
         } else {
-            profileManager.createProfile(name: name, equipmentIds: equipmentIds) { _ in
-                dismiss()
-            }
+            profileManager.createProfile(name: name, equipmentIds: equipmentIds, completion: finish)
         }
     }
 }

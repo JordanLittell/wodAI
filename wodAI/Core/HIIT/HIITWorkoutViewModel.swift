@@ -12,6 +12,12 @@ struct HIITWorkoutTag: Identifiable, Hashable {
     let name: String
 }
 
+/// A piece of equipment a metcon needs.
+struct RequiredEquipment: Identifiable, Hashable {
+    let id: Int
+    let name: String
+}
+
 struct HIITWorkoutItem: Identifiable, Hashable {
     let id: Int
     let format: String?
@@ -49,6 +55,10 @@ struct HIITWorkoutItem: Identifiable, Hashable {
     /// The row after the lines, for a timed interval: "Rest for 1 minute" or
     /// "Rest for remaining time"; nil otherwise.
     var formatFooter: String? = nil
+
+    /// What its movements can't be done without, by name (feed only; empty
+    /// for bodyweight). Optional equipment isn't listed.
+    var requiredEquipment: [RequiredEquipment] = []
 
     /// What the prescription card shows above the lines.
     var header: String? { formatHeader ?? format }

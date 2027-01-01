@@ -20,12 +20,15 @@ import SwiftUI
 struct MetconFeedView: View {
     @StateObject private var viewModel: MetconFeedViewModel
     @State private var pickingMovement = false
+    /// Opens the Equipment page, when the athlete's gym leaves nothing to show.
+    private let onOpenEquipment: () -> Void
 
-    init() {
-        self.init(viewModel: MetconFeedViewModel())
+    init(onOpenEquipment: @escaping () -> Void = {}) {
+        self.init(viewModel: MetconFeedViewModel(), onOpenEquipment: onOpenEquipment)
     }
 
-    init(viewModel: @autoclosure @escaping () -> MetconFeedViewModel) {
+    init(viewModel: @autoclosure @escaping () -> MetconFeedViewModel, onOpenEquipment: @escaping () -> Void = {}) {
+        self.onOpenEquipment = onOpenEquipment
         self._viewModel = StateObject(wrappedValue: viewModel())
     }
 
@@ -68,12 +71,21 @@ struct MetconFeedView: View {
                         excluded: { id, name in
                             Task { await viewModel.movementExcluded(id, name: name) }
                         }
-                    )
+                    ),
+                    onMissingEquipment: { piece in Task { await viewModel.removeEquipment(piece) } }
                 )
                 // A fresh view model per metcon.
                 .id(workout.id)
                 .simultaneousGesture(swipe)
             }
+        case .empty where !viewModel.hasFilters:
+            // Only the athlete's own limits are left to blame.
+            message(
+                icon: "dumbbell",
+                title: "No metcons fit your gym",
+                detail: "Check the equipment in your gym and the movements you've excluded in Skills.",
+                action: ("Open Equipment", { onOpenEquipment() })
+            )
         case .empty:
             message(
                 icon: "line.3.horizontal.decrease.circle",
@@ -103,7 +115,8 @@ struct MetconFeedView: View {
 
     // MARK: - Excluded toast
 
-    /// "Thrusters excluded · Undo" after a movement page excludes one; hides
+    /// "Thrusters excluded · Undo" after a movement page excludes one, or
+    /// "Rower removed from your gym · Undo" after "I don't have this"; hides
     /// itself after a few seconds. A failed Undo says so in its place.
     @ViewBuilder
     private var excludedToast: some View {
@@ -125,6 +138,23 @@ struct MetconFeedView: View {
                     guard !Task.isCancelled else { return }
                     withAnimation { viewModel.dismissExcludedToast() }
                 }
+            } else if let piece = viewModel.lastRemovedEquipment {
+                toast {
+                    Text("\(piece.name) removed from your gym")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(Color("PrimaryText"))
+                        .lineLimit(2)
+                    Spacer(minLength: 8)
+                    Button("Undo") { Task { await viewModel.undoRemoveEquipment() } }
+                        .font(.subheadline.weight(.bold))
+                        .foregroundColor(Color("BrandPrimary"))
+                        .accessibilityIdentifier("undoRemoveEquipment")
+                }
+                .task(id: piece.id) {
+                    try? await Task.sleep(for: .seconds(4))
+                    guard !Task.isCancelled else { return }
+                    withAnimation { viewModel.dismissEquipmentToast() }
+                }
             } else if let error = viewModel.exclusionError {
                 toast {
                     Text(error)
@@ -138,6 +168,7 @@ struct MetconFeedView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: viewModel.lastExcluded)
+        .animation(.easeInOut(duration: 0.25), value: viewModel.lastRemovedEquipment)
         .animation(.easeInOut(duration: 0.25), value: viewModel.exclusionError)
     }
 

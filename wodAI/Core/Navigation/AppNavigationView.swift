@@ -118,12 +118,12 @@ struct AppNavigationView: View {
             // The curated metcon feed, one at a time.
             #if DEBUG
             if UITestMode.isActive {
-                MetconFeedView(viewModel: MetconFeedViewModel(api: .fixtures, track: { _ in }))
+                MetconFeedView(viewModel: MetconFeedViewModel(api: .fixtures, track: { _ in }), onOpenEquipment: { destination = .equipment })
             } else {
-                MetconFeedView()
+                MetconFeedView(onOpenEquipment: { destination = .equipment })
             }
             #else
-            MetconFeedView()
+            MetconFeedView(onOpenEquipment: { destination = .equipment })
             #endif
         case .training:
             // The week's sessions (the weekly plan and the coach chat), on

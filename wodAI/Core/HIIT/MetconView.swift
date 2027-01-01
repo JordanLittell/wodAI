@@ -22,6 +22,8 @@ struct MetconView: View {
     @State private var viewingMovement: HIITLine?
     /// The feed's movement page actions; nil elsewhere, where names stay plain.
     private let movementActions: MetconMovementActions?
+    /// The feed's "I don't have this"; nil elsewhere, where equipment isn't listed.
+    private let onMissingEquipment: ((RequiredEquipment) -> Void)?
     /// The feed's Previous / Next buttons either side of Start; nil
     /// elsewhere. Previous shows disabled on the feed's first card.
     private let onPrevious: (() -> Void)?
@@ -44,8 +46,10 @@ struct MetconView: View {
         onNext: (() -> Void)? = nil,
         onCompleted: (() -> Void)? = nil,
         onWorkoutChanged: ((HIITWorkoutItem) -> Void)? = nil,
-        movementActions: MetconMovementActions? = nil
+        movementActions: MetconMovementActions? = nil,
+        onMissingEquipment: ((RequiredEquipment) -> Void)? = nil
     ) {
+        self.onMissingEquipment = onMissingEquipment
         self.movementActions = movementActions
         self.onPrevious = onPrevious
         self.canGoBack = canGoBack
@@ -70,6 +74,9 @@ struct MetconView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 20) {
                             workoutCard
+                            if let onMissingEquipment, !workout.requiredEquipment.isEmpty {
+                                equipmentRow(workout.requiredEquipment, onMissing: onMissingEquipment)
+                            }
                             if let stimulus = workout.pieceStimulus, !stimulus.isEmpty {
                                 pieceStimulus(stimulus)
                             }
@@ -226,6 +233,43 @@ struct MetconView: View {
             open: { searching = $0 },
             adjust: { adjusting = LineAdjustTarget(line: $0, field: $1) }
         )
+    }
+
+    // MARK: - Equipment
+
+    /// What the metcon needs, a chip per piece; tapping one offers
+    /// "I don't have this".
+    private func equipmentRow(_ equipment: [RequiredEquipment], onMissing: @escaping (RequiredEquipment) -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Equipment")
+                .font(.headline)
+                .foregroundColor(Color("PrimaryText"))
+            WrappingLayout(spacing: 8) {
+                ForEach(equipment) { piece in
+                    Menu {
+                        Button("I don't have this", systemImage: "minus.circle") { onMissing(piece) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(piece.name)
+                                .font(.subheadline)
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundColor(Color("SecondaryText"))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .foregroundColor(Color("PrimaryText"))
+                        .background(Capsule().fill(Color("Surface")))
+                        .overlay(Capsule().stroke(Color("Border"), lineWidth: 1))
+                    }
+                    .accessibilityLabel(piece.name)
+                    .accessibilityHint("Options if you don't have it")
+                    .accessibilityIdentifier("equipment-\(piece.name)")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Stimulus

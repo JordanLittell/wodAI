@@ -115,6 +115,23 @@ type SkillRung {
   question: String!
 }
 
+type PersonaQuestion {
+  key: String!
+  question: String!
+  subtitle: String
+  multiSelect: Boolean!
+  answered: Boolean!
+  options: [PersonaQuestionOption!]!
+}
+
+type PersonaQuestionOption {
+  key: String!
+  label: String!
+  subtitle: String
+  selected: Boolean!
+  skipsSkillDomains: [String!]!
+}
+
 type Program {
   id: String!
   name: String!
@@ -421,6 +438,7 @@ type Query {
   movement(id: Int!): HIITExercise
   weeklyPlanStatus: WeeklyPlanJob
   skillAssessment: [SkillDomain!]!
+  personaSurvey: [PersonaQuestion!]!
   listExercises(search: String): [HIITExercise!]!
   tags: [Tag!]!
   availableTags(selectedTagIds: [Int!], exerciseIds: [Int!], metconFormat: MetconFormat): [TagFacet!]!
@@ -453,6 +471,7 @@ type Mutation {
   loginWithApple(identityToken: String!, fullName: String, email: String, user: String!): AuthPayload!
   createGymProfile(input: CreateGymProfileInput!): GymProfile!
   updateGymProfile(id: Int!, input: UpdateGymProfileInput!): GymProfile!
+  setEquipmentAvailable(equipmentId: Int!, available: Boolean!): GymProfile
   deleteGymProfile(id: Int!): Boolean!
   toggleGymProfile(id: Int!): GymProfile!
   provisionUser(input: ProvisionUserInput!): ProvisionUserResponse!
@@ -482,6 +501,7 @@ type Mutation {
   abandonHIITSession(sessionId: ID!): Boolean!
   setMovementExcluded(exerciseId: Int!, excluded: Boolean!): HIITExercise!
   setSkillLevel(ladder: String!, level: String): SkillLadder!
+  setPersonaAnswer(question: String!, options: [String!]!): PersonaQuestion!
   endConversation(id: ID!): Boolean!
   acceptWorkoutDraft(id: ID!): Workout!
   updateMemoryItem(id: ID!, text: String, weeks: Int): MemoryItem!
@@ -815,6 +835,7 @@ enum LoadUnit {
   kg
   pood
   in
+  ft
 }
 
 type HIITConstraint {
@@ -900,6 +921,7 @@ type HIITWorkout {
   components: [HIITComponent!]!
   parts: [HIITPart!]!
   equipment: [Equipment]
+  requiredEquipment: [Equipment!]!
   tags: [Tag!]
   timingScheme: WodTimerConfig
   constraint: HIITConstraint
