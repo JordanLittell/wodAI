@@ -2,7 +2,7 @@
 //  AccountProfileView.swift
 //  wodAI
 //
-//  The profile sheet (the person button, top right): first and last name,
+//  The profile sheet (the top of the menu opens it): first and last name,
 //  username, the weight unit loads read in (lb/kg, kept on the phone), and
 //  Delete Account (App Store guideline 5.1.1(v)). The server
 //  normalizes and checks the username (lowercase, 3-20 of a-z 0-9 _ .,
@@ -200,10 +200,8 @@ struct AccountProfileView: View {
     @EnvironmentObject private var authManager: AuthManager
     @Environment(\.dismiss) private var dismiss
     @State private var confirmingDelete = false
-
-    init() {
-        self.init(viewModel: AccountProfileViewModel())
-    }
+    /// The profile as loaded and after each save, for the menu's header.
+    private let onProfileChange: (AccountProfile) -> Void
 
     /// Read wherever loads are shown; a change is saved to the account too
     /// (WeightUnitSync).
@@ -217,8 +215,12 @@ struct AccountProfileView: View {
         #endif
     }
 
-    init(viewModel: @autoclosure @escaping () -> AccountProfileViewModel) {
+    init(
+        viewModel: @autoclosure @escaping () -> AccountProfileViewModel,
+        onProfileChange: @escaping (AccountProfile) -> Void = { _ in }
+    ) {
         self._viewModel = StateObject(wrappedValue: viewModel())
+        self.onProfileChange = onProfileChange
     }
 
     var body: some View {
@@ -328,6 +330,9 @@ struct AccountProfileView: View {
                 Text("Your account, saved workouts and workout history will be deleted. This can't be undone.")
             }
             .task { await viewModel.load() }
+            .onChange(of: viewModel.saved) { _, saved in
+                if let saved { onProfileChange(saved) }
+            }
         }
     }
 }

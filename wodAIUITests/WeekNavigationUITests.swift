@@ -28,6 +28,8 @@ final class WeekNavigationUITests: XCTestCase {
         swipeStrip(.right)
         assertShowing("W-1 D\(today)")
         XCTAssertTrue(todayButton.waitForExistence(timeout: 5))
+        // The menu keeps the corner; the page's own button sits left of it.
+        XCTAssertGreaterThan(app.buttons["menuButton"].frame.minX, todayButton.frame.midX)
 
         swipeStrip(.right)
         assertShowing("W-2 D\(today)")

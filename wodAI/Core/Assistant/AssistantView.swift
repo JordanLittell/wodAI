@@ -135,7 +135,8 @@ struct AssistantView: View {
                     .lineLimit(1)
             }
             if viewModel.selectedDay != viewModel.week.today {
-                ToolbarItem(placement: .topBarTrailing) {
+                // Leading: the menu button has the trailing corner.
+                ToolbarItem(placement: .topBarLeading) {
                     Button("Today", action: showToday)
                         .accessibilityIdentifier("todayButton")
                 }
