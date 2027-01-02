@@ -34,6 +34,7 @@ public enum SchemaMetadata: ApolloAPI.SchemaMetadata {
     case "CompletedStrengthWorkout": return WodAiAPI.Objects.CompletedStrengthWorkout
     case "CompletedWodsResponse": return WodAiAPI.Objects.CompletedWodsResponse
     case "Component": return WodAiAPI.Objects.Component
+    case "DurationFacet": return WodAiAPI.Objects.DurationFacet
     case "Equipment": return WodAiAPI.Objects.Equipment
     case "FormatFacet": return WodAiAPI.Objects.FormatFacet
     case "GenerationComplete": return WodAiAPI.Objects.GenerationComplete
@@ -75,7 +76,6 @@ public enum SchemaMetadata: ApolloAPI.SchemaMetadata {
     case "StrengthWorkout": return WodAiAPI.Objects.StrengthWorkout
     case "Subscription": return WodAiAPI.Objects.Subscription
     case "Tag": return WodAiAPI.Objects.Tag
-    case "TagFacet": return WodAiAPI.Objects.TagFacet
     case "TimerPhase": return WodAiAPI.Objects.TimerPhase
     case "TimerSegment": return WodAiAPI.Objects.TimerSegment
     case "TrainingMemory": return WodAiAPI.Objects.TrainingMemory

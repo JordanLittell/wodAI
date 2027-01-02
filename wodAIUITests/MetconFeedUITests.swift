@@ -4,7 +4,7 @@
 //
 //  The first release's shell: the Workout page is the metcon feed (fixtures
 //  under -uiTesting, "UI Metcon 1"…), the menu holds only Workout, Saved,
-//  Equipment and Skills, and the profile opens from the top right.
+//  Equipment and Skills under the profile, which opens from the menu's top.
 //
 
 import XCTest
@@ -109,8 +109,43 @@ final class MetconFeedUITests: XCTestCase {
         add(shot)
     }
 
+    private func openMenu() {
+        let menu = app.buttons["menuButton"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 5))
+        menu.tap()
+        XCTAssertTrue(app.buttons["closeMenuButton"].waitForExistence(timeout: 3))
+    }
+
+    private func openProfile() {
+        openMenu()
+        app.buttons["profileButton"].tap()
+    }
+
+    func testTheMenuShowsTheProfileAndFillsThePage() {
+        openMenu()
+        let profile = app.buttons["profileButton"]
+        XCTAssertTrue(profile.label.contains("Ada Lovelace"), profile.label)
+        XCTAssertTrue(profile.label.contains("ada@example.com"), profile.label)
+        XCTAssertFalse(app.buttons["menuButton"].isHittable) // covered
+        app.buttons["closeMenuButton"].tap()
+        XCTAssertTrue(app.buttons["menuButton"].waitForExistence(timeout: 3))
+    }
+
+    func testANewNameShowsInTheMenu() {
+        openProfile()
+        let last = app.textFields["Last name"]
+        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        last.tap()
+        last.typeText("x")
+        app.buttons["Save"].tap()
+        app.buttons["Close"].tap()
+        let renamed = app.buttons.matching(NSPredicate(format: "identifier == 'profileButton' AND label CONTAINS 'x'")).firstMatch
+        XCTAssertTrue(renamed.waitForExistence(timeout: 5))
+    }
+
     func testTheMenuShowsOnlyThisReleasesPages() {
-        app.buttons["line.3.horizontal"].firstMatch.tap()
+        openMenu()
+        attach("menu")
         for label in ["Workout", "Saved", "Equipment", "Skills", "Sign Out"] {
             XCTAssertTrue(app.buttons[label].waitForExistence(timeout: 3), label)
         }
@@ -119,8 +154,8 @@ final class MetconFeedUITests: XCTestCase {
         }
     }
 
-    func testProfileOpensFromTheTopRight() {
-        app.buttons["profileButton"].tap()
+    func testProfileOpensFromTheTopOfTheMenu() {
+        openProfile()
         XCTAssertTrue(app.textFields["usernameField"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["deleteAccountButton"].exists)
     }
@@ -130,19 +165,20 @@ final class MetconFeedUITests: XCTestCase {
         // which card comes first varies).
         XCTAssertTrue(app.staticTexts["52 lb"].waitForExistence(timeout: 5)) // 52.9, rounded down
 
-        app.buttons["profileButton"].tap()
+        openProfile()
         let picker = app.segmentedControls["weightUnitPicker"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         XCTAssertTrue(picker.buttons["lb"].isSelected)
         picker.buttons["kg"].tap()
         XCTAssertTrue(picker.buttons["kg"].isSelected)
-        app.swipeDown(velocity: .fast) // close the sheet
+        app.buttons["Close"].tap()
+        app.buttons["closeMenuButton"].tap()
 
         XCTAssertTrue(app.staticTexts["24 kg"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["52 lb"].exists)
 
         // Back to lb, so the next run starts where it expects.
-        app.buttons["profileButton"].tap()
+        openProfile()
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.buttons["lb"].tap()
     }

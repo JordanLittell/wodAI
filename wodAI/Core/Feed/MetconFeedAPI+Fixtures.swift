@@ -2,8 +2,8 @@
 //  MetconFeedAPI+Fixtures.swift
 //  wodAI
 //
-//  A small catalog for previews and `-uiTesting`: no network, every Duration
-//  option available, and the formats the workouts have (AMRAP, For Time,
+//  A small catalog for previews and `-uiTesting`: no network, one
+//  Duration option (every workout is 10 minutes), and the formats the workouts have (AMRAP, For Time,
 //  EMOM, Tabata). Workouts are named "UI Metcon 1"… so tests can read them.
 //  Every workout has Burpees; odd ones also have Thrusters, even ones Pull-Ups.
 //  Each has structured lines with a 24 kg swing, and odd ones a 95 lb
@@ -21,8 +21,7 @@ private final class FixtureGym {
 
 extension MetconFeedAPI {
     static let fixtures: MetconFeedAPI = {
-        let tagNames = FilterDimension.allCases.flatMap { $0.options.compactMap(\.tagName) }
-        let tagIds = Dictionary(uniqueKeysWithValues: tagNames.enumerated().map { ($1, $0 + 1) })
+        let tenMinutes = FeedDuration(key: "5-15-min", label: "5–15 min", minSeconds: 300, belowSeconds: 900)
         let formats = ["AMRAP 12", "For Time", "EMOM 10", "Tabata"]
         let feedFormats: [FeedFormat] = [.amrap, .forTime, .emom, .tabata]
         let burpees = FeedMovement(id: 1, name: "Burpees")
@@ -65,7 +64,7 @@ extension MetconFeedAPI {
             loadPage: { page, limit, filter in
                 let matching = workouts.filter { workout in
                     gym.missing.isDisjoint(with: workout.requiredEquipment.map(\.id))
-                        && filter.tagIds.allSatisfy { id in workout.tags.contains { $0.id == id } }
+                        && (filter.duration == nil || filter.duration == tenMinutes)
                         && (filter.format == nil || workout.metconFormat == filter.format)
                         && filter.exerciseIds.allSatisfy { id in movements(workout.id).contains { $0.id == id } }
                 }
@@ -74,8 +73,7 @@ extension MetconFeedAPI {
                 let slice = start < matching.count ? Array(matching[start..<min(start + limit, matching.count)]) : []
                 return MetconFeedPage(items: slice, totalPages: pages)
             },
-            loadTagCatalog: { tagIds },
-            tagCounts: { _ in Dictionary(uniqueKeysWithValues: tagNames.map { ($0, 1) }) },
+            durations: { _ in [tenMinutes] },
             formatCounts: { filter in
                 let matching = workouts.filter { workout in
                     gym.missing.isDisjoint(with: workout.requiredEquipment.map(\.id))

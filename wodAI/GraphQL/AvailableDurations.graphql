@@ -1,0 +1,11 @@
+# The feed's Duration menu: each length band with workouts left by the other
+# filters, shortest first. The server owns the bands; the picked one's range
+# goes back as `duration`.
+query AvailableDurations($exerciseIds: [Int!], $metconFormat: MetconFormat) {
+  availableDurations(exerciseIds: $exerciseIds, metconFormat: $metconFormat) {
+    key
+    label
+    minSeconds
+    belowSeconds
+  }
+}

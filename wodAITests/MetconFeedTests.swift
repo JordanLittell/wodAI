@@ -11,6 +11,10 @@ import Testing
 @testable import wodAI
 
 /// A fake catalog of `count` workouts, `pageSize` per page, recording calls.
+/// The fake catalog's Duration menu. Even workouts are 4 minutes, odd ones 10.
+private let under5 = FeedDuration(key: "under-5-min", label: "Under 5 min", minSeconds: nil, belowSeconds: 300)
+private let fiveTo15 = FeedDuration(key: "5-15-min", label: "5–15 min", minSeconds: 300, belowSeconds: 900)
+
 @MainActor
 private final class FakeCatalog {
     var workouts: [HIITWorkoutItem]
@@ -34,7 +38,7 @@ private final class FakeCatalog {
             HIITWorkoutItem(
                 id: n, format: nil, displayText: "W\(n)", stimulus: "", constraintType: "time",
                 constraintMagnitude: 600, timeCap: nil, timingScheme: nil,
-                tags: [HIITWorkoutTag(id: n.isMultiple(of: 2) ? 1 : 2, name: n.isMultiple(of: 2) ? "short" : "medium")],
+                tags: [],
                 lines: (n.isMultiple(of: 2) ? [100, 200] : [100]).enumerated().map { line, exerciseId in
                     HIITLine(line: line, partId: nil, exerciseId: exerciseId, name: "M\(exerciseId)", patterns: "",
                              amount: 10, amountUnit: "reps", max: false, load: nil, loadUnit: nil)
@@ -57,7 +61,7 @@ private final class FakeCatalog {
                 pageCalls.append((page, filter))
                 if failPages.contains(page) { throw GraphQLCallError(message: "down", code: nil) }
                 let matching = workouts.filter { w in
-                    filter.tagIds.allSatisfy { id in w.tags.contains { $0.id == id } }
+                    (filter.duration == nil || filter.duration == (w.id.isMultiple(of: 2) ? under5 : fiveTo15))
                         && (filter.format == nil || w.metconFormat == filter.format)
                         && filter.exerciseIds.allSatisfy { movementIds(w.id).contains($0) }
                         && excluded.isDisjoint(with: movementIds(w.id))
@@ -68,9 +72,7 @@ private final class FakeCatalog {
                 let slice = start < matching.count ? Array(matching[start..<min(start + pageSize, matching.count)]) : []
                 return MetconFeedPage(items: slice, totalPages: pages)
             },
-            // Duration's tags; "long" isn't in the catalog, "medium" leaves none.
-            loadTagCatalog: { ["short": 1, "medium": 2] },
-            tagCounts: { _ in ["short": 5] },
+            durations: { _ in [under5, fiveTo15] },
             // For Time and the rest leave none.
             formatCounts: { _ in [.amrap: 5, .emom: 5] },
             searchMovements: { filter, search in
@@ -191,15 +193,15 @@ struct MetconFeedTests {
         #expect(model.current?.id == 1)
     }
 
-    @Test func aFormatFilterRestartsWithTheFormatNotATag() async {
+    @Test func aFormatFilterRestartsWithTheFormat() async {
         let catalog = FakeCatalog(count: 10)
         var events: [AnalyticsEvent] = []
         let model = feed(catalog, track: { events.append($0) })
         await model.start()
-        let amrap = ResolvedFilterOption(option: FilterOption(format: .amrap))
+        let amrap = FilterOption(format: .amrap)
         await model.setFilter(.format, to: amrap)
         #expect(catalog.pageCalls.last?.filter.format == .amrap)
-        #expect(catalog.pageCalls.last?.filter.tagIds == [])
+        #expect(catalog.pageCalls.last?.filter.duration == nil)
         #expect(model.current?.id == 2)
         #expect(model.index == 0)
         #expect(events.contains(.feedFilterChanged(filterTags: ["amrap"], movementIds: [])))
@@ -210,11 +212,10 @@ struct MetconFeedTests {
         let catalog = FakeCatalog(count: 10)
         let model = feed(catalog)
         await model.start()
-        await model.setFilter(.format, to: ResolvedFilterOption(option: FilterOption(format: .amrap)))
-        let short = ResolvedFilterOption(option: FilterOption(tagName: "short", label: "Under 8 min"), tagId: 1)
-        await model.setFilter(.duration, to: short)
-        #expect(catalog.pageCalls.last?.filter == FeedFilter(tagIds: [1], exerciseIds: [], format: .amrap))
-        #expect(model.analyticsContext.filterTags == ["amrap", "short"])
+        await model.setFilter(.format, to: FilterOption(format: .amrap))
+        await model.setFilter(.duration, to: FilterOption(duration: under5))
+        #expect(catalog.pageCalls.last?.filter == FeedFilter(exerciseIds: [], format: .amrap, duration: under5))
+        #expect(model.analyticsContext.filterTags == ["amrap", "under-5-min"])
     }
 
     @Test func movementsAreANDedAndRemovable() async {
@@ -327,7 +328,7 @@ struct MetconFeedTests {
         let catalog = FakeCatalog(count: 4, format: { _ in .emom })
         let model = feed(catalog)
         await model.start()
-        let forTime = ResolvedFilterOption(option: FilterOption(format: .forTime))
+        let forTime = FilterOption(format: .forTime)
         await model.setFilter(.format, to: forTime)
         #expect(model.phase == .empty)
         await model.clearFilters()
@@ -388,7 +389,7 @@ struct MetconFeedTests {
         await settle { gate.waiting }
         let late = Task { await model.next() }
         await settle { false }
-        let amrap = ResolvedFilterOption(option: FilterOption(format: .amrap))
+        let amrap = FilterOption(format: .amrap)
         await model.setFilter(.format, to: amrap)
         #expect(model.index == 0)
         gate.open()
@@ -449,7 +450,7 @@ struct MetconFeedTests {
         held.hold()
         let exclusion = Task { await model.movementExcluded(200, name: "Thrusters") }
         await settle { held.waiting() }
-        await model.setFilter(.format, to: ResolvedFilterOption(option: FilterOption(format: .emom)))
+        await model.setFilter(.format, to: FilterOption(format: .emom))
         #expect(model.phase == .showing)
         held.release()
         await exclusion.value
@@ -554,7 +555,7 @@ struct MetconFeedTests {
         let model = feed(catalog)
         await model.start()
         await model.removeEquipment(rower)
-        await model.setFilter(.format, to: ResolvedFilterOption(option: FilterOption(format: .amrap)))
+        await model.setFilter(.format, to: FilterOption(format: .amrap))
         #expect(model.phase == .empty) // the AMRAPs all need the rower
         await model.undoRemoveEquipment()
         #expect(model.items.map(\.id) == [2, 4, 6])
@@ -630,14 +631,14 @@ struct MetconFeedTests {
 
     @Test func filtersThatFailedToLoadAreTriedAgain() async {
         let catalog = FakeCatalog(count: 4)
-        var catalogDown = true
-        var catalogCalls = 0
+        var menuDown = true
+        var menuCalls = 0
         var api = catalog.api
-        let base = api.loadTagCatalog
-        api.loadTagCatalog = {
-            catalogCalls += 1
-            if catalogDown { throw GraphQLCallError(message: "down", code: nil) }
-            return try await base()
+        let base = api.durations
+        api.durations = { filter in
+            menuCalls += 1
+            if menuDown { throw GraphQLCallError(message: "down", code: nil) }
+            return try await base(filter)
         }
         let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
         await model.start()
@@ -648,42 +649,79 @@ struct MetconFeedTests {
         // Appearing again retries, and so does the bar's Retry chip.
         await model.start()
         #expect(model.filterBarState == .unavailable)
-        catalogDown = false
+        menuDown = false
         await model.retryFilters()
         #expect(model.filterBarState == .ready)
         #expect(model.filterOptions[.format] != nil)
-        #expect(catalogCalls == 3)
+        #expect(menuCalls == 3)
 
         // Loaded once, it isn't asked for again.
         await model.restart()
-        #expect(catalogCalls == 3)
+        #expect(menuCalls == 3)
     }
 
     @Test func startingOverRetriesFiltersThatFailed() async {
         let catalog = FakeCatalog(count: 4)
-        var catalogDown = true
+        var menuDown = true
         var api = catalog.api
-        let base = api.loadTagCatalog
-        api.loadTagCatalog = {
-            if catalogDown { throw GraphQLCallError(message: "down", code: nil) }
-            return try await base()
+        let base = api.durations
+        api.durations = { filter in
+            if menuDown { throw GraphQLCallError(message: "down", code: nil) }
+            return try await base(filter)
         }
         let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
         await model.start()
         #expect(model.filterBarState == .unavailable)
-        catalogDown = false
+        menuDown = false
         await model.restart()
         #expect(model.filterBarState == .ready)
     }
 
-    @Test func filterOptionsLeaveOutWhatYieldsNothingOrTheCatalogLacks() async {
+    @Test func filterOptionsAreWhatTheServerOffers() async {
         let catalog = FakeCatalog(count: 4)
         let model = feed(catalog)
         await model.start()
         // Formats come from their counts, in menu order; the rest count 0.
-        #expect(model.filterOptions[.format]?.map(\.option.format) == [.amrap, .emom])
-        // medium is in the catalog but counts 0; long isn't in the catalog.
-        #expect(model.filterOptions[.duration]?.map(\.option.tagName) == ["short"])
+        #expect(model.filterOptions[.format]?.map(\.format) == [.amrap, .emom])
+        // Duration's bands are the server's, as given.
+        #expect(model.filterOptions[.duration]?.map(\.duration) == [under5, fiveTo15])
+    }
+
+    @Test func durationsAreOfferedWithoutTheirOwnPickWhichStays() async {
+        let catalog = FakeCatalog(count: 4)
+        var api = catalog.api
+        var contexts: [FeedFilter] = []
+        api.durations = { filter in
+            contexts.append(filter)
+            // The other filters leave nothing under 5 minutes.
+            return filter.format == nil ? [under5, fiveTo15] : [fiveTo15]
+        }
+        let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        await model.setFilter(.duration, to: FilterOption(duration: under5))
+        #expect(contexts.last?.duration == nil)
+        await model.setFilter(.format, to: FilterOption(format: .emom))
+        // The picked band stays, in its place, so its chip keeps its label.
+        #expect(model.filterOptions[.duration]?.map(\.duration) == [under5, fiveTo15])
+    }
+
+    @Test func aBandTheServerRewordsStaysOneRowWhilePicked() async {
+        let catalog = FakeCatalog(count: 4)
+        var api = catalog.api
+        let reworded = FeedDuration(key: under5.key, label: "Less than 6 min", minSeconds: nil, belowSeconds: 360)
+        var offered = [under5, fiveTo15]
+        api.durations = { _ in offered }
+        let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        await model.setFilter(.duration, to: FilterOption(duration: under5))
+        offered = [reworded, fiveTo15]
+        await model.refreshFilterOptions()
+        // The pick matches its row, as the feed is using it.
+        #expect(model.filterOptions[.duration]?.map(\.duration) == [under5, fiveTo15])
+        #expect(model.filterSelection[.duration]?.duration == under5)
+        // Once it's cleared, the server's new wording shows.
+        await model.setFilter(.duration, to: nil)
+        #expect(model.filterOptions[.duration]?.map(\.duration) == [reworded, fiveTo15])
     }
 
     @Test func formatCountsThatFailOfferRetryNotAnEmptyMenu() async {
@@ -702,7 +740,7 @@ struct MetconFeedTests {
         down = false
         await model.retryFilters()
         #expect(model.filterBarState == .ready)
-        #expect(model.filterOptions[.format]?.map(\.option.format) == [.amrap, .emom])
+        #expect(model.filterOptions[.format]?.map(\.format) == [.amrap, .emom])
     }
 
     @Test func formatsAreCountedWithoutTheirOwnPick() async {
@@ -716,10 +754,10 @@ struct MetconFeedTests {
         }
         let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
         await model.start()
-        await model.setFilter(.format, to: ResolvedFilterOption(option: FilterOption(format: .emom)))
+        await model.setFilter(.format, to: FilterOption(format: .emom))
         #expect(contexts.last?.format == nil)
         // The picked format stays offered, so its chip keeps its label.
-        #expect(model.filterOptions[.format]?.contains { $0.option.format == .emom } == true)
+        #expect(model.filterOptions[.format]?.contains { $0.format == .emom } == true)
     }
 
     @Test func skippingSendsTheCardsTimeAndPosition() async {

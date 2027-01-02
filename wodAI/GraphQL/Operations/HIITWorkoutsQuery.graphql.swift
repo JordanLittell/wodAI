@@ -7,38 +7,38 @@ import WodAiAPI
 public class HIITWorkoutsQuery: GraphQLQuery {
   public static let operationName: String = "HIITWorkoutsQuery"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "b91eba4f766b7a07da180c6f7efb534d4ac74bba081ec61db990cfb97193aeed",
+    operationIdentifier: "44237129d67c9e743286cf3f4a4b17cc2f4ae58756ebe01a5e1b48276c288463",
     definition: .init(
-      #"query HIITWorkoutsQuery($page: Int, $limit: Int, $tagIds: [Int!], $exerciseIds: [Int!], $metconFormat: MetconFormat) { hiitWorkouts( page: $page limit: $limit tagIds: $tagIds exerciseIds: $exerciseIds metconFormat: $metconFormat ) { __typename data { __typename id name format metconFormat formatHeader formatFooter displayText stimulus constraintType constraintMagnitude timeCap prescriptions { __typename ...HiitLineFields } parts { __typename id order format restAfterSeconds } timingScheme { __typename version segments { __typename rounds phases { __typename durationSeconds direction label } } phases { __typename durationSeconds direction label } } requiredEquipment { __typename id name } tags { __typename id name } } total page limit totalPages } }"#,
+      #"query HIITWorkoutsQuery($page: Int, $limit: Int, $exerciseIds: [Int!], $metconFormat: MetconFormat, $duration: DurationRangeInput) { hiitWorkouts( page: $page limit: $limit exerciseIds: $exerciseIds metconFormat: $metconFormat duration: $duration ) { __typename data { __typename id name format metconFormat formatHeader formatFooter displayText stimulus constraintType constraintMagnitude timeCap prescriptions { __typename ...HiitLineFields } parts { __typename id order format restAfterSeconds } timingScheme { __typename version segments { __typename rounds phases { __typename durationSeconds direction label } } phases { __typename durationSeconds direction label } } requiredEquipment { __typename id name } tags { __typename id name } } total page limit totalPages } }"#,
       fragments: [HiitLineFields.self]
     ))
 
   public var page: GraphQLNullable<Int>
   public var limit: GraphQLNullable<Int>
-  public var tagIds: GraphQLNullable<[Int]>
   public var exerciseIds: GraphQLNullable<[Int]>
   public var metconFormat: GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>>
+  public var duration: GraphQLNullable<WodAiAPI.DurationRangeInput>
 
   public init(
     page: GraphQLNullable<Int>,
     limit: GraphQLNullable<Int>,
-    tagIds: GraphQLNullable<[Int]>,
     exerciseIds: GraphQLNullable<[Int]>,
-    metconFormat: GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>>
+    metconFormat: GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>>,
+    duration: GraphQLNullable<WodAiAPI.DurationRangeInput>
   ) {
     self.page = page
     self.limit = limit
-    self.tagIds = tagIds
     self.exerciseIds = exerciseIds
     self.metconFormat = metconFormat
+    self.duration = duration
   }
 
   public var __variables: Variables? { [
     "page": page,
     "limit": limit,
-    "tagIds": tagIds,
     "exerciseIds": exerciseIds,
-    "metconFormat": metconFormat
+    "metconFormat": metconFormat,
+    "duration": duration
   ] }
 
   public struct Data: WodAiAPI.SelectionSet {
@@ -50,9 +50,9 @@ public class HIITWorkoutsQuery: GraphQLQuery {
       .field("hiitWorkouts", HiitWorkouts.self, arguments: [
         "page": .variable("page"),
         "limit": .variable("limit"),
-        "tagIds": .variable("tagIds"),
         "exerciseIds": .variable("exerciseIds"),
-        "metconFormat": .variable("metconFormat")
+        "metconFormat": .variable("metconFormat"),
+        "duration": .variable("duration")
       ]),
     ] }
 

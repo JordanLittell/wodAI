@@ -7,25 +7,25 @@ import WodAiAPI
 public class AvailableFormatsQuery: GraphQLQuery {
   public static let operationName: String = "AvailableFormats"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "d239bc0880989bebc3a1ba007364788cc00d277f38c880552b66f4ef8d940519",
+    operationIdentifier: "5a08b1bf930396f0d6982c53d1fe2ae33c51eb003852e33bcbab1313eafe5ea4",
     definition: .init(
-      #"query AvailableFormats($tagIds: [Int!], $exerciseIds: [Int!]) { availableFormats(tagIds: $tagIds, exerciseIds: $exerciseIds) { __typename format count } }"#
+      #"query AvailableFormats($exerciseIds: [Int!], $duration: DurationRangeInput) { availableFormats(exerciseIds: $exerciseIds, duration: $duration) { __typename format count } }"#
     ))
 
-  public var tagIds: GraphQLNullable<[Int]>
   public var exerciseIds: GraphQLNullable<[Int]>
+  public var duration: GraphQLNullable<WodAiAPI.DurationRangeInput>
 
   public init(
-    tagIds: GraphQLNullable<[Int]>,
-    exerciseIds: GraphQLNullable<[Int]>
+    exerciseIds: GraphQLNullable<[Int]>,
+    duration: GraphQLNullable<WodAiAPI.DurationRangeInput>
   ) {
-    self.tagIds = tagIds
     self.exerciseIds = exerciseIds
+    self.duration = duration
   }
 
   public var __variables: Variables? { [
-    "tagIds": tagIds,
-    "exerciseIds": exerciseIds
+    "exerciseIds": exerciseIds,
+    "duration": duration
   ] }
 
   public struct Data: WodAiAPI.SelectionSet {
@@ -35,8 +35,8 @@ public class AvailableFormatsQuery: GraphQLQuery {
     public static var __parentType: any ApolloAPI.ParentType { WodAiAPI.Objects.Query }
     public static var __selections: [ApolloAPI.Selection] { [
       .field("availableFormats", [AvailableFormat].self, arguments: [
-        "tagIds": .variable("tagIds"),
-        "exerciseIds": .variable("exerciseIds")
+        "exerciseIds": .variable("exerciseIds"),
+        "duration": .variable("duration")
       ]),
     ] }
 

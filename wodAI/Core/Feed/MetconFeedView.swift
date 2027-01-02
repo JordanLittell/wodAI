@@ -346,14 +346,14 @@ struct MetconFeedView: View {
         .accessibilityIdentifier("addMovementFilter")
     }
 
-    private func filterMenu(_ dimension: FilterDimension, options: [ResolvedFilterOption]) -> some View {
+    private func filterMenu(_ dimension: FilterDimension, options: [FilterOption]) -> some View {
         let selected = viewModel.filterSelection[dimension]
         return Menu {
             Picker(dimension.title, selection: Binding(
                 get: { selected },
                 set: { option in Task { await viewModel.setFilter(dimension, to: option) } }
             )) {
-                Text("Any").tag(ResolvedFilterOption?.none)
+                Text("Any").tag(FilterOption?.none)
                 ForEach(options) { option in
                     Text(option.label).tag(Optional(option))
                 }

@@ -16,29 +16,20 @@ extension MetconFeedAPI {
             let query = HIITWorkoutsQuery(
                 page: .some(page),
                 limit: .some(limit),
-                tagIds: list(filter.tagIds),
                 exerciseIds: list(filter.exerciseIds),
-                metconFormat: format(filter.format)
+                metconFormat: format(filter.format),
+                duration: range(filter.duration)
             )
             let data = try await GraphQLCall.fetch(query, operation: "HIITWorkouts").hiitWorkouts
             return MetconFeedPage(items: data.data.map(item), totalPages: data.totalPages)
         },
-        loadTagCatalog: {
-            let tags = try await GraphQLCall.fetch(AllTagsQuery(), operation: "AllTags").tags
-            // Tag.name is unique server-side; keep the first so a duplicate can't trap.
-            return Dictionary(tags.map { ($0.name, $0.id) }, uniquingKeysWith: { first, _ in first })
-        },
-        tagCounts: { filter in
-            let query = GetAvailableTagsQuery(
-                selectedTagIds: list(filter.tagIds),
-                exerciseIds: list(filter.exerciseIds),
-                metconFormat: format(filter.format)
-            )
-            let tags = try await GraphQLCall.fetch(query, operation: "GetAvailableTags").availableTags
-            return Dictionary(tags.map { ($0.name, $0.count) }, uniquingKeysWith: { first, _ in first })
+        durations: { filter in
+            let query = AvailableDurationsQuery(exerciseIds: list(filter.exerciseIds), metconFormat: format(filter.format))
+            return try await GraphQLCall.fetch(query, operation: "AvailableDurations").availableDurations
+                .map { FeedDuration(key: $0.key, label: $0.label, minSeconds: $0.minSeconds, belowSeconds: $0.belowSeconds) }
         },
         formatCounts: { filter in
-            let query = AvailableFormatsQuery(tagIds: list(filter.tagIds), exerciseIds: list(filter.exerciseIds))
+            let query = AvailableFormatsQuery(exerciseIds: list(filter.exerciseIds), duration: range(filter.duration))
             let formats = try await GraphQLCall.fetch(query, operation: "AvailableFormats").availableFormats
             // A format this app doesn't know yet is left out of the menu.
             let known = formats.compactMap { facet in FeedFormat(rawValue: facet.format.rawValue).map { ($0, facet.count) } }
@@ -46,11 +37,11 @@ extension MetconFeedAPI {
         },
         searchMovements: { filter, search in
             let query = CatalogMovementsQuery(
-                tagIds: list(filter.tagIds),
                 exerciseIds: list(filter.exerciseIds),
                 search: search.isEmpty ? .none : .some(search),
                 limit: .some(60),
-                metconFormat: format(filter.format)
+                metconFormat: format(filter.format),
+                duration: range(filter.duration)
             )
             return try await GraphQLCall.fetch(query, operation: "CatalogMovements").catalogMovements
                 .map { FeedMovement(id: $0.id, name: $0.name, count: $0.count) }
@@ -80,6 +71,15 @@ extension MetconFeedAPI {
     private static func format(_ format: FeedFormat?) -> GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>> {
         guard let format, let value = WodAiAPI.MetconFormat(rawValue: format.rawValue) else { return .none }
         return .some(.case(value))
+    }
+
+    /// No duration goes as "not given", and so does an open end.
+    private static func range(_ duration: FeedDuration?) -> GraphQLNullable<WodAiAPI.DurationRangeInput> {
+        guard let duration else { return .none }
+        return .some(DurationRangeInput(
+            minSeconds: duration.minSeconds.map { .some($0) } ?? .none,
+            belowSeconds: duration.belowSeconds.map { .some($0) } ?? .none
+        ))
     }
 
     private static func item(_ workout: HIITWorkoutsQuery.Data.HiitWorkouts.Datum) -> HIITWorkoutItem {

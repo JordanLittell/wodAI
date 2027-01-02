@@ -13,6 +13,7 @@ struct AppNavigationView: View {
     @State private var destination: AppDestination
     @State private var showMenu: Bool
     @State private var showProfile = false
+    @State private var profile: AccountProfile?
     @StateObject private var featureFlags: FeatureFlags
     @EnvironmentObject var authManager: AuthManager
     @Environment(\.scenePhase) private var scenePhase
@@ -22,6 +23,14 @@ struct AppNavigationView: View {
         WeightUnitSync(api: UITestMode.isActive ? .off : .live)
         #else
         WeightUnitSync(api: .live)
+        #endif
+    }
+
+    private var profileAPI: AccountProfileAPI {
+        #if DEBUG
+        UITestMode.isActive ? .preview : .live
+        #else
+        .live
         #endif
     }
 
@@ -37,11 +46,11 @@ struct AppNavigationView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .leading) {
+        ZStack {
             NavigationStack {
                 contentView
                     .toolbar {
-                        ToolbarItem(placement: .navigationBarLeading) {
+                        ToolbarItem(placement: .navigationBarTrailing) {
                             Button {
                                 withAnimation(.easeInOut(duration: 0.25)) {
                                     showMenu = true
@@ -51,46 +60,37 @@ struct AppNavigationView: View {
                                     .font(.title3)
                                     .foregroundColor(Color("PrimaryText"))
                             }
-                        }
-                        ToolbarItem(placement: .navigationBarTrailing) {
-                            Button {
-                                showProfile = true
-                            } label: {
-                                Image(systemName: "person.crop.circle")
-                                    .font(.title3)
-                                    .foregroundColor(Color("PrimaryText"))
-                            }
-                            .accessibilityLabel("Profile")
-                            .accessibilityIdentifier("profileButton")
+                            .accessibilityLabel("Menu")
+                            .accessibilityIdentifier("menuButton")
                         }
                     }
-            }
-            .sheet(isPresented: $showProfile) {
-                #if DEBUG
-                if UITestMode.isActive {
-                    AccountProfileView(viewModel: AccountProfileViewModel(api: .preview))
-                } else {
-                    AccountProfileView()
-                }
-                #else
-                AccountProfileView()
-                #endif
             }
 
             if showMenu {
-                Color.black.opacity(0.4)
-                    .ignoresSafeArea()
-                    .onTapGesture {
-                        withAnimation(.easeInOut(duration: 0.25)) {
-                            showMenu = false
-                        }
-                    }
-                    .zIndex(1)
-
-                SideMenuView(destination: $destination, showMenu: $showMenu)
-                    .transition(.move(edge: .leading))
-                    .zIndex(2)
+                SideMenuView(
+                    destination: $destination,
+                    showMenu: $showMenu,
+                    profile: profile,
+                    openProfile: { showProfile = true }
+                )
+                // VoiceOver stays in the menu, off the page it covers.
+                .accessibilityElement(children: .contain)
+                .accessibilityAddTraits(.isModal)
+                .transition(.move(edge: .trailing))
+                .zIndex(1)
             }
+        }
+        .sheet(isPresented: $showProfile) {
+            AccountProfileView(
+                viewModel: AccountProfileViewModel(api: profileAPI),
+                onProfileChange: { profile = $0 }
+            )
+        }
+        // The menu's header. Tried again on opening the menu if it failed.
+        .task(id: showMenu) {
+            guard profile == nil, let loaded = try? await profileAPI.load() else { return }
+            // The profile page may have loaded or saved a newer one meanwhile.
+            if profile == nil { profile = loaded }
         }
         .animation(.easeInOut(duration: 0.25), value: showMenu)
         .environmentObject(featureFlags)
@@ -154,23 +154,41 @@ struct AppNavigationView: View {
     }
 }
 
+/// The menu: a full page that slides in from the right, the athlete's profile
+/// on top (tap it for the Profile page), then the app's pages and Sign Out.
 struct SideMenuView: View {
     @Binding var destination: AppDestination
     @Binding var showMenu: Bool
+    /// nil until it loads.
+    let profile: AccountProfile?
+    let openProfile: () -> Void
     @EnvironmentObject var authManager: AuthManager
     @EnvironmentObject var featureFlags: FeatureFlags
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Header
-            VStack(alignment: .leading, spacing: 6) {
-                Text("wodAI")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
-                    .foregroundColor(Color("PrimaryText"))
+            HStack(spacing: 12) {
+                MenuProfileHeader(profile: profile, action: openProfile)
+
+                Button {
+                    withAnimation(.easeInOut(duration: 0.25)) {
+                        showMenu = false
+                    }
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.title3)
+                        .foregroundColor(Color("PrimaryText"))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Close menu")
+                .accessibilityIdentifier("closeMenuButton")
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 60)
-            .padding(.bottom, 32)
+            .padding(.leading, 24)
+            .padding(.trailing, 12)
+            .padding(.top, 12)
+            .padding(.bottom, 24)
 
             Divider()
                 .padding(.horizontal, 16)
@@ -275,12 +293,10 @@ struct SideMenuView: View {
                 .padding(.horizontal, 24)
                 .padding(.vertical, 16)
             }
-            .padding(.bottom, 32)
+            .padding(.bottom, 8)
         }
-        .frame(width: 280)
-        .frame(maxHeight: .infinity)
-        .background(Color("Surface"))
-        .edgesIgnoringSafeArea(.vertical)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(Color("Surface").ignoresSafeArea())
     }
 
     private func navigate(to dest: AppDestination) {
@@ -288,6 +304,49 @@ struct SideMenuView: View {
             showMenu = false
         }
         destination = dest
+    }
+}
+
+/// Profile icon, then the full name with the email under it.
+private struct MenuProfileHeader: View {
+    let profile: AccountProfile?
+    let action: () -> Void
+
+    private var name: String {
+        [profile?.firstName, profile?.lastName]
+            .compactMap { $0?.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: "person.crop.circle.fill")
+                    .font(.system(size: 48))
+                    .foregroundColor(Color("BrandPrimary"))
+
+                VStack(alignment: .leading, spacing: 2) {
+                    // Names are optional, and absent until the profile loads.
+                    Text(name.isEmpty ? "Profile" : name)
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                        .foregroundColor(Color("PrimaryText"))
+                    if let email = profile?.email, !email.isEmpty {
+                        Text(email)
+                            .font(.system(size: 14))
+                            .foregroundColor(Color("SecondaryText"))
+                            .truncationMode(.middle)
+                    }
+                }
+                .lineLimit(1)
+
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Opens your profile")
+        .accessibilityIdentifier("profileButton")
     }
 }
 
