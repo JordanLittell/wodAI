@@ -4,8 +4,8 @@
 import ApolloAPI
 
 public extension Objects {
-  static let TagFacet = ApolloAPI.Object(
-    typename: "TagFacet",
+  static let DurationFacet = ApolloAPI.Object(
+    typename: "DurationFacet",
     implementedInterfaces: [],
     keyFields: nil
   )

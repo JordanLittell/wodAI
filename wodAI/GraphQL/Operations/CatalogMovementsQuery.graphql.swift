@@ -7,37 +7,37 @@ import WodAiAPI
 public class CatalogMovementsQuery: GraphQLQuery {
   public static let operationName: String = "CatalogMovements"
   public static let operationDocument: ApolloAPI.OperationDocument = .init(
-    operationIdentifier: "09b7414e6649b9a5f2afa0dae01393bd1ed967f73d6975849428d5c55417e007",
+    operationIdentifier: "f22a4086a156fd3086d3411416876c3729f2d8fe595af238e3825bba04ceefb9",
     definition: .init(
-      #"query CatalogMovements($tagIds: [Int!], $exerciseIds: [Int!], $search: String, $limit: Int, $metconFormat: MetconFormat) { catalogMovements( tagIds: $tagIds exerciseIds: $exerciseIds search: $search limit: $limit metconFormat: $metconFormat ) { __typename id name count } }"#
+      #"query CatalogMovements($exerciseIds: [Int!], $search: String, $limit: Int, $metconFormat: MetconFormat, $duration: DurationRangeInput) { catalogMovements( exerciseIds: $exerciseIds search: $search limit: $limit metconFormat: $metconFormat duration: $duration ) { __typename id name count } }"#
     ))
 
-  public var tagIds: GraphQLNullable<[Int]>
   public var exerciseIds: GraphQLNullable<[Int]>
   public var search: GraphQLNullable<String>
   public var limit: GraphQLNullable<Int>
   public var metconFormat: GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>>
+  public var duration: GraphQLNullable<WodAiAPI.DurationRangeInput>
 
   public init(
-    tagIds: GraphQLNullable<[Int]>,
     exerciseIds: GraphQLNullable<[Int]>,
     search: GraphQLNullable<String>,
     limit: GraphQLNullable<Int>,
-    metconFormat: GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>>
+    metconFormat: GraphQLNullable<GraphQLEnum<WodAiAPI.MetconFormat>>,
+    duration: GraphQLNullable<WodAiAPI.DurationRangeInput>
   ) {
-    self.tagIds = tagIds
     self.exerciseIds = exerciseIds
     self.search = search
     self.limit = limit
     self.metconFormat = metconFormat
+    self.duration = duration
   }
 
   public var __variables: Variables? { [
-    "tagIds": tagIds,
     "exerciseIds": exerciseIds,
     "search": search,
     "limit": limit,
-    "metconFormat": metconFormat
+    "metconFormat": metconFormat,
+    "duration": duration
   ] }
 
   public struct Data: WodAiAPI.SelectionSet {
@@ -47,11 +47,11 @@ public class CatalogMovementsQuery: GraphQLQuery {
     public static var __parentType: any ApolloAPI.ParentType { WodAiAPI.Objects.Query }
     public static var __selections: [ApolloAPI.Selection] { [
       .field("catalogMovements", [CatalogMovement].self, arguments: [
-        "tagIds": .variable("tagIds"),
         "exerciseIds": .variable("exerciseIds"),
         "search": .variable("search"),
         "limit": .variable("limit"),
-        "metconFormat": .variable("metconFormat")
+        "metconFormat": .variable("metconFormat"),
+        "duration": .variable("duration")
       ]),
     ] }
 

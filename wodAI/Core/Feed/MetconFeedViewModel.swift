@@ -18,7 +18,7 @@
 //  numbers, so the feed re-reads the page count and queues every page again;
 //  workouts already loaded are skipped by id.
 //
-//  Filters: format and duration (tags, single-select; WorkoutFilters.swift)
+//  Filters: format and duration (single-select; WorkoutFilters.swift)
 //  and "Has movement": any number of movements, each one the workouts must
 //  contain. The movement picker only offers movements found in the workouts
 //  the other filters leave (`searchMovements`), so a pick never empties the
@@ -45,21 +45,20 @@ struct FeedMovement: Identifiable, Hashable {
 
 /// What a request narrows the catalog by; everything is ANDed.
 struct FeedFilter: Equatable {
-    var tagIds: [Int] = []
     var exerciseIds: [Int] = []
     /// The Format menu's pick: workouts classified as this format.
     var format: FeedFormat? = nil
+    /// The Duration menu's pick: workouts of this length.
+    var duration: FeedDuration? = nil
 }
 
 struct MetconFeedAPI {
-    /// A 1-based page of catalog workouts with every tag and movement in `filter`, and its format.
+    /// A 1-based page of catalog workouts with every movement in `filter`, its format and its length.
     var loadPage: (_ page: Int, _ limit: Int, _ filter: FeedFilter) async throws -> MetconFeedPage
-    /// Backend tag name -> id, for the filter options' names.
-    var loadTagCatalog: () async throws -> [String: Int]
-    /// Tag name -> how many workouts it would leave, on top of `filter`.
-    /// A name missing from the result leaves none. Throws when the counts
-    /// can't be read, which is not the same as none.
-    var tagCounts: (_ filter: FeedFilter) async throws -> [String: Int]
+    /// The length bands with workouts left by `filter` (whose own duration is
+    /// ignored), shortest first. Throws when they can't be read, which is not
+    /// the same as none.
+    var durations: (_ filter: FeedFilter) async throws -> [FeedDuration]
     /// Format -> how many workouts it would leave, on top of `filter` (whose
     /// own format is ignored). A format missing from the result leaves none.
     /// Throws when the counts can't be read.
@@ -79,11 +78,11 @@ final class MetconFeedViewModel: ObservableObject {
     /// The filter bar as a whole, so its menus appear together rather than
     /// one by one as their requests come back.
     enum FilterBarState: Equatable {
-        /// The tag catalog and the menus' options are on their way: the bar
-        /// shows every control as a placeholder.
+        /// The menus' options are on their way: the bar shows every control
+        /// as a placeholder.
         case loading
         case ready
-        /// The tag catalog or the menus' counts couldn't be read; Format and
+        /// The menus' options couldn't be read; Format and
         /// Duration can't be offered until a retry (`retryFilters`, or the
         /// feed restarting).
         case unavailable
@@ -109,7 +108,7 @@ final class MetconFeedViewModel: ObservableObject {
     @Published private(set) var movements: [FeedMovement] = []
     /// Each dimension's selectable options; a dimension missing here has none
     /// and its menu is hidden. Options that would empty the feed are left out.
-    @Published private(set) var filterOptions: [FilterDimension: [ResolvedFilterOption]] = [:]
+    @Published private(set) var filterOptions: [FilterDimension: [FilterOption]] = [:]
     @Published private(set) var filterBarState: FilterBarState = .loading
     /// The movement just excluded from a movement page; drives the Undo toast.
     @Published private(set) var lastExcluded: FeedMovement?
@@ -131,7 +130,7 @@ final class MetconFeedViewModel: ObservableObject {
 
     /// The current filters, as requests send them.
     var filter: FeedFilter {
-        FeedFilter(tagIds: filterSelection.tagIds, exerciseIds: movements.map(\.id), format: filterSelection.format)
+        FeedFilter(exerciseIds: movements.map(\.id), format: filterSelection.format, duration: filterSelection.duration)
     }
 
     var canGoBack: Bool { phase == .showing ? index > 0 : !items.isEmpty }
@@ -159,10 +158,7 @@ final class MetconFeedViewModel: ObservableObject {
     /// Bumped by every new pass, and when an exclusion renumbers the pages,
     /// so a page requested under the old numbering is dropped.
     private var pass = 0
-    private var tagIdsByName: [String: Int] = [:]
-    /// Whether the tag catalog has been read (it may be empty).
-    private var tagCatalogLoaded = false
-    private var isLoadingTagCatalog = false
+    private var isLoadingFilters = false
     private var cardShownAt: Date?
     /// A removal or its Undo is being saved. One at a time, so `removal` is
     /// always the one the Undo on its way belongs to.
@@ -194,12 +190,12 @@ final class MetconFeedViewModel: ObservableObject {
 
     // MARK: - Loading
 
-    /// First appearance: the tag catalog and the first pass. Safe to call on
+    /// First appearance: the filter bar and the first pass. Safe to call on
     /// every appearance; once the feed has started it only retries filters
     /// that failed to load.
     func start() async {
         guard items.isEmpty, phase == .loading, pass == 0 else {
-            await loadTagCatalog()
+            await loadFilters()
             return
         }
         await restart()
@@ -208,14 +204,14 @@ final class MetconFeedViewModel: ObservableObject {
     /// A new pass over the catalog with the current filters. Filters that
     /// failed to load are tried again alongside it (Try again, Start over).
     func restart() async {
-        async let filters: Void = loadTagCatalog()
+        async let filters: Void = loadFilters()
         await startPass()
         await filters
     }
 
-    /// Tries the filter bar's tag catalog again (its Retry chip).
+    /// Tries the filter bar's options again (its Retry chip).
     func retryFilters() async {
-        await loadTagCatalog()
+        await loadFilters()
     }
 
     private func startPass() async {
@@ -359,7 +355,7 @@ final class MetconFeedViewModel: ObservableObject {
     // MARK: - Filters
 
     /// Selects (or clears, with nil) one dimension's value and starts a new pass.
-    func setFilter(_ dimension: FilterDimension, to option: ResolvedFilterOption?) async {
+    func setFilter(_ dimension: FilterDimension, to option: FilterOption?) async {
         guard filterSelection[dimension] != option else { return }
         filterSelection[dimension] = option
         await filtersChanged()
@@ -596,29 +592,16 @@ final class MetconFeedViewModel: ObservableObject {
     /// What analytics sends as the filters: each selected option's name (a
     /// format sends its old tag's name, so events stay comparable).
     private var filterTagNames: [String] {
-        FilterDimension.allCases.compactMap { filterSelection[$0]?.option.id }
+        FilterDimension.allCases.compactMap { filterSelection[$0]?.id }
     }
 
-    /// Reads the tag catalog once; does nothing when it's loaded or loading.
-    /// The bar shows placeholders until the menus' options are resolved too.
-    /// Only Duration needs it; Format is resolved without tags.
-    private func loadTagCatalog() async {
-        guard !isLoadingTagCatalog else { return }
-        if tagCatalogLoaded {
-            // The catalog is in, but the menus' counts failed: try those again.
-            if filterBarState == .unavailable { await refreshFilterOptions() }
-            return
-        }
-        isLoadingTagCatalog = true
-        defer { isLoadingTagCatalog = false }
+    /// Loads the menus' options unless they're already in or on their way.
+    /// The bar shows placeholders until they are.
+    private func loadFilters() async {
+        guard !isLoadingFilters, filterBarState != .ready else { return }
+        isLoadingFilters = true
+        defer { isLoadingFilters = false }
         filterBarState = .loading
-        do {
-            tagIdsByName = try await api.loadTagCatalog()
-            tagCatalogLoaded = true
-        } catch {
-            filterBarState = .unavailable
-            return
-        }
         await refreshFilterOptions()
     }
 
@@ -628,31 +611,27 @@ final class MetconFeedViewModel: ObservableObject {
     /// never shown; they only decide what to leave out. A dimension's own
     /// selection stays even at zero, so its chip keeps its label.
     func refreshFilterOptions() async {
-        guard tagCatalogLoaded else { return }
-        let catalog = tagIdsByName
         let selected = filterSelection
         let exerciseIds = movements.map(\.id)
-        var resolved: [FilterDimension: [ResolvedFilterOption]] = [:]
+        var resolved: [FilterDimension: [FilterOption]] = [:]
         for dimension in FilterDimension.allCases {
             let others = selected.excluding(dimension)
-            let context = FeedFilter(tagIds: others.tagIds, exerciseIds: exerciseIds, format: others.format)
-            let active = selected[dimension]?.option
-            let options: [ResolvedFilterOption]
+            let context = FeedFilter(exerciseIds: exerciseIds, format: others.format, duration: others.duration)
+            let active = selected[dimension]
+            let options: [FilterOption]
             switch dimension {
             case .format:
                 guard let counts = try? await api.formatCounts(context) else { return optionsFailed(selected, exerciseIds) }
-                options = dimension.options.compactMap { option in
-                    guard let format = option.format else { return nil }
-                    guard (counts[format] ?? 0) > 0 || option == active else { return nil }
-                    return ResolvedFilterOption(option: option)
+                options = FeedFormat.allCases.map(FilterOption.init(format:)).filter { option in
+                    option == active || option.format.map { (counts[$0] ?? 0) > 0 } == true
                 }
             case .duration:
-                guard let counts = try? await api.tagCounts(context) else { return optionsFailed(selected, exerciseIds) }
-                options = dimension.options.compactMap { option in
-                    guard let name = option.tagName, let tagId = catalog[name] else { return nil }
-                    guard (counts[name] ?? 0) > 0 || option == active else { return nil }
-                    return ResolvedFilterOption(option: option, tagId: tagId)
+                guard var bands = try? await api.durations(context) else { return optionsFailed(selected, exerciseIds) }
+                if let picked = active?.duration, !bands.contains(picked) {
+                    bands.append(picked)
+                    bands.sort { ($0.minSeconds ?? 0) < ($1.minSeconds ?? 0) }
                 }
+                options = bands.map(FilterOption.init(duration:))
             }
             if !options.isEmpty { resolved[dimension] = options }
         }

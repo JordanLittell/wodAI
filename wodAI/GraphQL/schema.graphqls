@@ -424,7 +424,7 @@ type Query {
   equipment: [Equipment!]!
   equipmentById(id: Int!): Equipment
   isUserProvisioned: Boolean!
-  hiitWorkouts(page: Int, limit: Int, tagIds: [Int!], exerciseIds: [Int!], metconFormat: MetconFormat): HIITPaginatedResponse!
+  hiitWorkouts(page: Int, limit: Int, tagIds: [Int!], exerciseIds: [Int!], metconFormat: MetconFormat, duration: DurationRangeInput): HIITPaginatedResponse!
   hiitWorkout(id: Int!): HIITWorkout
   hiitSwapOptions(pieceId: Int!): [HIITLineSwapOptions!]!
   similarHiitWorkouts(id: Int!): [HIITSimilarResult!]!
@@ -442,8 +442,9 @@ type Query {
   listExercises(search: String): [HIITExercise!]!
   tags: [Tag!]!
   availableTags(selectedTagIds: [Int!], exerciseIds: [Int!], metconFormat: MetconFormat): [TagFacet!]!
-  availableFormats(tagIds: [Int!], exerciseIds: [Int!]): [FormatFacet!]!
-  catalogMovements(tagIds: [Int!], exerciseIds: [Int!], search: String, limit: Int, metconFormat: MetconFormat): [MovementFacet!]!
+  availableFormats(tagIds: [Int!], exerciseIds: [Int!], duration: DurationRangeInput): [FormatFacet!]!
+  availableDurations(tagIds: [Int!], exerciseIds: [Int!], metconFormat: MetconFormat): [DurationFacet!]!
+  catalogMovements(tagIds: [Int!], exerciseIds: [Int!], search: String, limit: Int, metconFormat: MetconFormat, duration: DurationRangeInput): [MovementFacet!]!
   stat(type: StatType!, startDate: DateTime!, endDate: DateTime!, timezone: String): StatResult!
   muscleReadiness: [RegionReadiness!]!
 }
@@ -987,6 +988,19 @@ type MovementFacet {
 type FormatFacet {
   format: MetconFormat!
   count: Int!
+}
+
+type DurationFacet {
+  key: String!
+  label: String!
+  minSeconds: Int
+  belowSeconds: Int
+  count: Int!
+}
+
+input DurationRangeInput {
+  minSeconds: Int
+  belowSeconds: Int
 }
 
 type TagFacet {
