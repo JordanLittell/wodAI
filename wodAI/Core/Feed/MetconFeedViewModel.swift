@@ -627,7 +627,10 @@ final class MetconFeedViewModel: ObservableObject {
                 }
             case .duration:
                 guard var bands = try? await api.durations(context) else { return optionsFailed(selected, exerciseIds) }
-                if let picked = active?.duration, !bands.contains(picked) {
+                if let picked = active?.duration {
+                    // One row per key: if the server has since changed this
+                    // band, the pick stays as the feed is using it.
+                    bands.removeAll { $0.key == picked.key }
                     bands.append(picked)
                     bands.sort { ($0.minSeconds ?? 0) < ($1.minSeconds ?? 0) }
                 }

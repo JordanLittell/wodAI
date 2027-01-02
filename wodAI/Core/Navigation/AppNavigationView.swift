@@ -89,7 +89,8 @@ struct AppNavigationView: View {
         // The menu's header. Tried again on opening the menu if it failed.
         .task(id: showMenu) {
             guard profile == nil, let loaded = try? await profileAPI.load() else { return }
-            profile = loaded
+            // The profile page may have loaded or saved a newer one meanwhile.
+            if profile == nil { profile = loaded }
         }
         .animation(.easeInOut(duration: 0.25), value: showMenu)
         .environmentObject(featureFlags)

@@ -705,6 +705,25 @@ struct MetconFeedTests {
         #expect(model.filterOptions[.duration]?.map(\.duration) == [under5, fiveTo15])
     }
 
+    @Test func aBandTheServerRewordsStaysOneRowWhilePicked() async {
+        let catalog = FakeCatalog(count: 4)
+        var api = catalog.api
+        let reworded = FeedDuration(key: under5.key, label: "Less than 6 min", minSeconds: nil, belowSeconds: 360)
+        var offered = [under5, fiveTo15]
+        api.durations = { _ in offered }
+        let model = MetconFeedViewModel(api: api, track: { _ in }, shuffle: { $0 }, shuffleItems: { $0 })
+        await model.start()
+        await model.setFilter(.duration, to: FilterOption(duration: under5))
+        offered = [reworded, fiveTo15]
+        await model.refreshFilterOptions()
+        // The pick matches its row, as the feed is using it.
+        #expect(model.filterOptions[.duration]?.map(\.duration) == [under5, fiveTo15])
+        #expect(model.filterSelection[.duration]?.duration == under5)
+        // Once it's cleared, the server's new wording shows.
+        await model.setFilter(.duration, to: nil)
+        #expect(model.filterOptions[.duration]?.map(\.duration) == [reworded, fiveTo15])
+    }
+
     @Test func formatCountsThatFailOfferRetryNotAnEmptyMenu() async {
         let catalog = FakeCatalog(count: 4)
         var api = catalog.api
